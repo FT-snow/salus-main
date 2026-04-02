@@ -74,6 +74,7 @@ export function MicActivity({ stream, className }: Props) {
   // Map level (0..~0.5 typical) to width percentage
   const intensity = Math.min(100, Math.round(level * 300));
   const speaking = level > 0.06; // heuristic
+  const barOpacity = speaking ? 1 : 0.7;
 
   return (
     <div
@@ -81,29 +82,29 @@ export function MicActivity({ stream, className }: Props) {
       aria-label="Microphone activity"
       title="Microphone activity"
     >
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2.5">
         <div
-          className={
-            'h-2 w-24 rounded-full bg-muted overflow-hidden border border-border'
-          }
+          className="h-3 w-28 overflow-hidden rounded-full border border-primary/25 bg-muted/80"
         >
           <div
-            className={
-              'h-full transition-[width,background-color] duration-150 ease-linear'
-            }
+            className="h-full transition-[width,background-color,opacity,box-shadow] duration-150 ease-linear"
             style={{
               width: `${intensity}%`,
-              backgroundColor: speaking
-                ? 'hsl(var(--primary))'
-                : 'hsl(var(--muted-foreground))',
+              opacity: barOpacity,
+              background: speaking
+                ? 'linear-gradient(90deg, rgb(111 23 46), rgb(220 146 173))'
+                : 'linear-gradient(90deg, rgb(126 99 110), rgb(165 132 145))',
+              boxShadow: speaking
+                ? '0 0 16px rgb(170 28 67 / 0.5)'
+                : 'none',
             }}
           />
         </div>
         <div
           className={
             speaking
-              ? 'text-xs font-medium text-primary'
-              : 'text-xs text-muted-foreground'
+              ? 'text-sm font-semibold text-primary'
+              : 'text-sm font-medium text-muted-foreground'
           }
         >
           {speaking ? 'Speaking' : 'Quiet'}

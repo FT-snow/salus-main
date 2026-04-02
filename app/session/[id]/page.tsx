@@ -43,6 +43,7 @@ import {
   Stethoscope,
   Send,
   RefreshCw,
+  Sparkles,
 } from 'lucide-react';
 
 type Role = 'patient' | 'doctor';
@@ -83,8 +84,10 @@ export default function SessionPage() {
   const [error, setError] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
   const [videoOn, setVideoOn] = useState(false);
+  const [videoBusy, setVideoBusy] = useState(false);
   const [showTui, setShowTui] = useState(false);
   const [hasRemote, setHasRemote] = useState(false);
+  const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
 
   const serverMessages = useQuery(
     api.index.listMessages,
@@ -96,6 +99,50 @@ export default function SessionPage() {
     api.index.getSession,
     sessionId ? { sessionId } : 'skip',
   );
+
+  const hasPatientMessages = useMemo(
+    () => (serverMessages ?? []).some((m) => m.sender === 'patient'),
+    [serverMessages],
+  );
+
+  const doctorDisplayName = useMemo(() => {
+    const authName = authSession?.user?.name?.trim();
+    if (authName) {
+      return /^dr\.?\s/i.test(authName) ? authName : `Dr. ${authName}`;
+    }
+
+    const claimedName = sessionInfo?.claimedByDoctor?.trim();
+    if (claimedName) {
+      return /^dr\.?\s/i.test(claimedName)
+        ? claimedName
+        : `Dr. ${claimedName}`;
+    }
+
+    return 'Doctor';
+  }, [authSession?.user?.name, sessionInfo?.claimedByDoctor]);
+
+  const remoteParticipantLabel =
+    role === 'doctor' ? 'Patient' : doctorDisplayName;
+  const showChatOnlyOverlay =
+    role === 'doctor' && hasPatientMessages && ready && !error && !hasRemote;
+  const showConnectingOverlay = !error && !ready && !hasRemote;
+  const showRemoteCameraOffOverlay =
+    ready && !error && !hasRemote && !!remoteStream && !showChatOnlyOverlay;
+  const showWaitingOverlay =
+    ready &&
+    !error &&
+    !hasRemote &&
+    !remoteStream &&
+    !showRemoteCameraOffOverlay &&
+    !showChatOnlyOverlay;
+  const roleBadgeText =
+    role === 'doctor' ? doctorDisplayName : `Patient - ${doctorDisplayName}`;
+  const primaryControlButtonClass =
+    'h-[60px] rounded-xl px-8 text-lg font-semibold tracking-tight salus-neon-pulse-btn';
+  const outlineControlButtonClass =
+    'h-[60px] rounded-xl border-primary/45 bg-background/80 px-8 text-lg font-semibold text-foreground salus-neon-outline-btn';
+  const destructiveControlButtonClass =
+    'h-[60px] rounded-xl px-8 text-lg font-semibold tracking-tight salus-neon-danger-btn';
 
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
@@ -114,12 +161,50 @@ export default function SessionPage() {
         setError(null);
       },
       onRemoteStream: (remote) => {
+        setRemoteStream(remote);
+
+        const syncRemoteState = () => {
+          const hasLiveVideo = remote
+            .getVideoTracks()
+            .some((track) => track.readyState === 'live' && !track.muted);
+          setHasRemote(hasLiveVideo);
+          if (!hasLiveVideo) {
+            const hasAnyLiveTrack = remote
+              .getTracks()
+              .some((track) => track.readyState === 'live');
+            if (!hasAnyLiveTrack) {
+              setRemoteStream(null);
+              const remoteVideo = remoteVideoRef.current;
+              if (remoteVideo) {
+                remoteVideo.srcObject = null;
+              }
+            }
+          }
+        };
+
+        for (const track of remote.getTracks()) {
+          track.onended = syncRemoteState;
+        }
+        for (const track of remote.getVideoTracks()) {
+          track.onmute = syncRemoteState;
+          track.onunmute = () => {
+            setHasRemote(true);
+            setError(null);
+          };
+        }
+
         const v = remoteVideoRef.current;
         if (v) {
-          v.srcObject = remote;
-          v.play().catch(() => {});
+          if (v.srcObject !== remote) {
+            v.srcObject = null;
+            v.srcObject = remote;
+          }
+          void v.play().catch((playError) => {
+            console.warn('Remote video playback failed:', playError);
+          });
         }
-        setHasRemote(true);
+
+        syncRemoteState();
         setIsConnected(true);
         setError(null);
       },
@@ -136,6 +221,12 @@ export default function SessionPage() {
         if (isTransient) {
           setError(null);
           setIsConnected(false);
+          setHasRemote(false);
+          setRemoteStream(null);
+          const remoteVideo = remoteVideoRef.current;
+          if (remoteVideo) {
+            remoteVideo.srcObject = null;
+          }
           setReady(true);
           return;
         }
@@ -149,9 +240,12 @@ export default function SessionPage() {
       .then(async (local) => {
         const v = localVideoRef.current;
         if (v) {
+          v.srcObject = null;
           v.srcObject = local;
           v.muted = true;
-          v.play().catch(() => {});
+          void v.play().catch((playError) => {
+            console.warn('Local video playback failed:', playError);
+          });
         }
 
         setVideoOn(local.getVideoTracks().length > 0);
@@ -169,6 +263,13 @@ export default function SessionPage() {
       engineRef.current?.close();
       pcRef.current = null;
       setHasRemote(false);
+      setRemoteStream(null);
+      if (remoteVideoRef.current) {
+        remoteVideoRef.current.srcObject = null;
+      }
+      if (localVideoRef.current) {
+        localVideoRef.current.srcObject = null;
+      }
     };
   }, [sessionId, setStatus, role, roleReady]);
 
@@ -178,17 +279,20 @@ export default function SessionPage() {
   }
 
   async function toggleVideo() {
-    const stream = (localVideoRef.current?.srcObject as MediaStream) || null;
-    if (!stream) return;
-    if (videoOn) {
-      for (const t of stream.getVideoTracks()) t.stop();
-      setVideoOn(false);
-      return;
-    }
+    if (videoBusy) return;
+    setVideoBusy(true);
     try {
-      await engineRef.current?.toggleVideo(true);
-      setVideoOn(true);
-    } catch {}
+      const nextState = !videoOn;
+      await engineRef.current?.toggleVideo(nextState);
+      const stream = (localVideoRef.current?.srcObject as MediaStream) || null;
+      const trackCount = stream?.getVideoTracks().length ?? 0;
+      setVideoOn(trackCount > 0);
+      setError(null);
+    } catch {
+      setError('Could not switch camera. Please retry.');
+    } finally {
+      setVideoBusy(false);
+    }
   }
 
   function sendMessage(textarea: HTMLTextAreaElement | null) {
@@ -203,21 +307,36 @@ export default function SessionPage() {
 
   return (
     <TooltipProvider>
-      <main className="flex h-dvh flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4">
+      <main className="relative isolate flex h-dvh flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 salus-call-shell">
+        <div className="pointer-events-none absolute inset-0 -z-10">
+          <motion.div
+            className="salus-call-orb salus-call-orb-one"
+            animate={{ x: [0, 18, 0], y: [0, -16, 0] }}
+            transition={{ duration: 9, repeat: Number.POSITIVE_INFINITY, ease: 'easeInOut' }}
+          />
+          <motion.div
+            className="salus-call-orb salus-call-orb-two"
+            animate={{ x: [0, -24, 0], y: [0, 22, 0] }}
+            transition={{ duration: 11, repeat: Number.POSITIVE_INFINITY, ease: 'easeInOut' }}
+          />
+        </div>
         <AnimatedContainer animation="fadeInDown" duration={0.4}>
-          <Card className="shrink-0 border-primary/20 bg-card/96 shadow-sm salus-glassmorphic">
-            <CardContent className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-              <div className="flex items-center gap-3">
-                <Badge variant="outline" className="border-primary/30 bg-background/70 px-3 py-1">
+          <Card className="shrink-0 border-primary/35 bg-card/97 shadow-sm salus-glassmorphic salus-neon-panel">
+            <CardContent className="flex flex-wrap items-center justify-between gap-4 px-6 py-4">
+              <div className="flex items-center gap-4">
+                <Badge
+                  variant="outline"
+                  className="border-primary/45 bg-background/80 px-4 py-2 text-base font-semibold salus-role-badge"
+                >
                   {role === 'doctor' ? (
                     <>
-                      <Stethoscope className="size-4 mr-2" />
-                      Doctor
+                      <Stethoscope className="mr-2.5 size-5" />
+                      {roleBadgeText}
                     </>
                   ) : (
                     <>
-                      <UserCircle2 className="size-4 mr-2" />
-                      Patient
+                      <UserCircle2 className="mr-2.5 size-5" />
+                      {roleBadgeText}
                     </>
                   )}
                 </Badge>
@@ -230,7 +349,10 @@ export default function SessionPage() {
                       exit={{ opacity: 0, scale: 0.9 }}
                       transition={{ duration: 0.2 }}
                     >
-                      <Badge variant="secondary" className="border border-primary/20 bg-secondary/70">
+                      <Badge
+                        variant="secondary"
+                        className="border border-primary/30 bg-secondary/75 px-3 py-1.5 text-sm"
+                      >
                         <div className="size-2 bg-accent rounded-full animate-pulse mr-2" />
                         Connecting...
                       </Badge>
@@ -244,9 +366,12 @@ export default function SessionPage() {
                       exit={{ opacity: 0, scale: 0.9 }}
                       transition={{ duration: 0.2 }}
                     >
-                      <Badge variant="secondary" className="border border-primary/20 bg-secondary/70">
+                      <Badge
+                        variant="secondary"
+                        className="border border-primary/30 bg-secondary/75 px-3 py-1.5 text-sm"
+                      >
                         <div className="size-2 bg-accent rounded-full mr-2" />
-                        Waiting for {role === 'doctor' ? 'patient' : 'doctor'}
+                        Waiting for {remoteParticipantLabel}
                       </Badge>
                     </motion.div>
                   )}
@@ -258,7 +383,10 @@ export default function SessionPage() {
                       exit={{ opacity: 0, scale: 0.9 }}
                       transition={{ duration: 0.2 }}
                     >
-                      <Badge variant="default" className="salus-shimmer">
+                      <Badge
+                        variant="default"
+                        className="px-3 py-1.5 text-sm font-semibold salus-shimmer"
+                      >
                         <div className="size-2 bg-primary-foreground rounded-full mr-2" />
                         Connected
                       </Badge>
@@ -272,29 +400,34 @@ export default function SessionPage() {
                       exit={{ opacity: 0, x: -10 }}
                       transition={{ duration: 0.2 }}
                     >
-                      <Badge variant="destructive" className="px-3 py-1">
+                      <Badge variant="destructive" className="px-3 py-1.5 text-sm">
                         {error}
                       </Badge>
                     </motion.div>
                   )}
                 </AnimatePresence>
               </div>
+              <div className="hidden md:flex items-center gap-1.5 rounded-full border border-primary/20 bg-primary/10 px-2.5 py-1 text-[11px] font-medium text-primary/80">
+                <Sparkles className="size-3" />
+                Enhanced
+              </div>
               <MicActivity
+                className="min-w-[11rem]"
                 stream={(localVideoRef.current?.srcObject as MediaStream) || null}
               />
             </CardContent>
           </Card>
         </AnimatedContainer>
 
-        <div className="flex-1 grid grid-cols-1 lg:grid-cols-3 gap-4 min-h-0">
-          <AnimatedContainer animation="fadeInUp" delay={0.1} className="lg:col-span-2 flex flex-col gap-4 min-h-0">
-            <Card className="flex-1 flex flex-col min-h-0 border-primary/20 salus-glassmorphic shadow-lg">
-              <CardHeader className="shrink-0 pb-3">
-                <CardTitle className="text-lg flex items-center gap-2">
-                  <Video className="size-5" />
+        <div className="flex-1 grid grid-cols-1 xl:grid-cols-5 gap-4 min-h-0">
+          <AnimatedContainer animation="fadeInUp" delay={0.1} className="xl:col-span-3 flex flex-col gap-4 min-h-0">
+            <Card className="flex-1 flex flex-col min-h-0 border-primary/25 salus-glassmorphic salus-neon-panel shadow-lg">
+              <CardHeader className="shrink-0 pb-4">
+                <CardTitle className="flex items-center gap-3 text-2xl font-semibold">
+                  <Video className="size-6" />
                   Video Conference
                 </CardTitle>
-                <CardDescription>
+                <CardDescription className="text-base text-muted-foreground/90">
                   {isConnected
                     ? 'Live session in progress'
                     : !error && !ready
@@ -303,13 +436,17 @@ export default function SessionPage() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="flex-1 min-h-0 p-4">
-                <StaggerContainer staggerDelay={0.15} initialDelay={0.2} className="grid grid-cols-1 lg:grid-cols-2 gap-4 h-full">
+                <StaggerContainer
+                  staggerDelay={0.15}
+                  initialDelay={0.2}
+                  className="grid h-full grid-cols-1 gap-4 lg:grid-cols-2"
+                >
                   <StaggerItem variants={itemVariants} className="flex flex-col min-h-0">
                     <div className="flex items-center justify-between mb-2">
-                      <h3 className="text-sm font-medium">
-                        {role === 'doctor' ? 'Patient' : 'Doctor'}
+                      <h3 className="text-base font-semibold tracking-tight">
+                        {remoteParticipantLabel}
                       </h3>
-                      <Badge variant="outline" className="text-xs">
+                      <Badge variant="outline" className="text-sm px-3 py-1.5">
                         {!error && !ready
                           ? 'Connecting'
                           : isConnected
@@ -317,71 +454,83 @@ export default function SessionPage() {
                             : 'Waiting'}
                       </Badge>
                     </div>
-                    <div className="relative flex-1 min-h-0 overflow-hidden rounded-xl border border-primary/20 bg-muted/60 salus-video-gradient shadow-md">
+                    <div className="relative flex-1 min-h-0 overflow-hidden rounded-2xl border border-primary/30 bg-muted/65 salus-video-gradient salus-video-frame shadow-md">
                       <video
                         ref={remoteVideoRef}
-                        className="w-full h-full object-cover"
+                        className="h-full w-full object-cover"
                         playsInline
                         autoPlay
                       />
 
-                      {(() => {
-                        const hasPatientMessages = (serverMessages ?? []).some(
-                          (m) => m.sender === 'patient',
-                        );
-                        if (role === 'doctor' && hasPatientMessages) {
-                          return (
-                            <motion.div 
-                              initial={{ opacity: 0 }}
-                              animate={{ opacity: 1 }}
-                              className="absolute inset-0 flex items-center justify-center bg-background/90 backdrop-blur-md"
-                            >
-                              <div className="text-center text-muted-foreground">
-                                <UserCircle2 className="size-16 mx-auto mb-3" />
-                                <p className="text-sm">
-                                  Patient connected via TUI (chat-only)
-                                </p>
-                              </div>
-                            </motion.div>
-                          );
-                        }
-                        if (!error && !ready && !hasRemote) {
-                          return (
-                            <motion.div 
-                              initial={{ opacity: 0 }}
-                              animate={{ opacity: 1 }}
-                              className="absolute inset-0 flex items-center justify-center bg-background/90 backdrop-blur-md"
-                            >
-                              <div className="text-center text-muted-foreground">
-                                <motion.div 
-                                  animate={{ rotate: 360 }}
-                                  transition={{ duration: 2, repeat: Number.POSITIVE_INFINITY, ease: 'linear' }}
-                                  className="size-12 border-4 border-muted-foreground border-t-primary rounded-full mx-auto mb-3" 
-                                />
-                                <p className="text-sm">Connecting...</p>
-                              </div>
-                            </motion.div>
-                          );
-                        }
-                        return null;
-                      })()}
-
-                      {ready && !hasRemote && !error && (
-                        <motion.div 
+                      {showChatOnlyOverlay && (
+                        <motion.div
                           initial={{ opacity: 0 }}
                           animate={{ opacity: 1 }}
-                          className="absolute inset-0 flex items-center justify-center bg-background/90 backdrop-blur-md"
+                          className="absolute inset-0 z-10 flex items-center justify-center bg-background/88 backdrop-blur-md"
+                        >
+                          <div className="text-center text-muted-foreground">
+                            <UserCircle2 className="mx-auto mb-3 size-16" />
+                            <p className="text-base font-medium">
+                              Patient connected via text chat
+                            </p>
+                            <p className="mt-1 text-sm opacity-80">
+                              Video unavailable in TUI mode
+                            </p>
+                          </div>
+                        </motion.div>
+                      )}
+
+                      {showConnectingOverlay && (
+                        <motion.div
+                          initial={{ opacity: 0 }}
+                          animate={{ opacity: 1 }}
+                          className="absolute inset-0 z-10 flex items-center justify-center bg-background/88 backdrop-blur-md"
                         >
                           <div className="text-center text-muted-foreground">
                             <motion.div
-                              animate={{ scale: [1, 1.1, 1] }}
-                              transition={{ duration: 2, repeat: Number.POSITIVE_INFINITY }}
+                              animate={{ rotate: 360 }}
+                              transition={{
+                                duration: 1.6,
+                                repeat: Number.POSITIVE_INFINITY,
+                                ease: 'linear',
+                              }}
+                              className="mx-auto mb-3 size-14 rounded-full border-4 border-muted-foreground/45 border-t-primary"
+                            />
+                            <p className="text-base font-medium">Connecting...</p>
+                          </div>
+                        </motion.div>
+                      )}
+
+                      {showWaitingOverlay && (
+                        <motion.div
+                          initial={{ opacity: 0 }}
+                          animate={{ opacity: 1 }}
+                          className="absolute inset-0 z-10 flex items-center justify-center bg-background/88 backdrop-blur-md"
+                        >
+                          <div className="text-center text-muted-foreground">
+                            <motion.div
+                              animate={{ scale: [1, 1.07, 1] }}
+                              transition={{ duration: 1.8, repeat: Number.POSITIVE_INFINITY }}
                             >
-                              <UserCircle2 className="size-16 mx-auto mb-3" />
+                              <UserCircle2 className="mx-auto mb-3 size-16" />
                             </motion.div>
-                            <p className="text-sm">
-                              Waiting for{' '}
-                              {role === 'doctor' ? 'patient' : 'doctor'}
+                            <p className="text-base font-medium">
+                              Waiting for {remoteParticipantLabel}
+                            </p>
+                          </div>
+                        </motion.div>
+                      )}
+
+                      {showRemoteCameraOffOverlay && (
+                        <motion.div
+                          initial={{ opacity: 0 }}
+                          animate={{ opacity: 1 }}
+                          className="absolute inset-0 z-10 flex items-center justify-center bg-background/86 backdrop-blur-md"
+                        >
+                          <div className="text-center text-muted-foreground">
+                            <VideoOff className="mx-auto mb-3 size-16" />
+                            <p className="text-base font-medium">
+                              {remoteParticipantLabel} camera is off
                             </p>
                           </div>
                         </motion.div>
@@ -391,15 +540,15 @@ export default function SessionPage() {
 
                   <StaggerItem variants={itemVariants} className="flex flex-col min-h-0">
                     <div className="flex items-center justify-between mb-2">
-                      <h3 className="text-sm font-medium">You</h3>
-                      <Badge variant="outline" className="text-xs">
+                      <h3 className="text-base font-semibold tracking-tight">You</h3>
+                      <Badge variant="outline" className="px-3 py-1.5 text-sm">
                         {videoOn ? 'Camera On' : 'Camera Off'}
                       </Badge>
                     </div>
-                    <div className="relative flex-1 min-h-0 overflow-hidden rounded-xl border border-primary/20 bg-muted/60 salus-video-gradient shadow-md">
+                    <div className="relative flex-1 min-h-0 overflow-hidden rounded-2xl border border-primary/30 bg-muted/65 salus-video-gradient salus-video-frame shadow-md">
                       <video
                         ref={localVideoRef}
-                        className="w-full h-full object-cover scale-x-[-1]"
+                        className="h-full w-full scale-x-[-1] object-cover"
                         playsInline
                         autoPlay
                         muted
@@ -411,11 +560,11 @@ export default function SessionPage() {
                             initial={{ opacity: 0 }}
                             animate={{ opacity: 1 }}
                             exit={{ opacity: 0 }}
-                            className="absolute inset-0 flex items-center justify-center bg-background/90 backdrop-blur-md"
+                            className="absolute inset-0 z-10 flex items-center justify-center bg-background/88 backdrop-blur-md"
                           >
                             <div className="text-center text-muted-foreground">
-                              <VideoOff className="size-16 mx-auto mb-3" />
-                              <p className="text-sm">Camera Off</p>
+                              <VideoOff className="mx-auto mb-3 size-16" />
+                              <p className="text-base font-medium">Camera Off</p>
                             </div>
                           </motion.div>
                         )}
@@ -427,9 +576,13 @@ export default function SessionPage() {
             </Card>
 
             <AnimatedContainer animation="fadeInUp" delay={0.3}>
-              <Card className="shrink-0 border-primary/20 salus-glassmorphic shadow-md">
+              <Card className="shrink-0 border-primary/25 salus-glassmorphic salus-neon-panel shadow-md">
                 <CardContent className="p-4">
-                  <StaggerContainer staggerDelay={0.05} initialDelay={0.35} className="flex flex-wrap items-center justify-center gap-2 sm:gap-3">
+                  <StaggerContainer
+                    staggerDelay={0.05}
+                    initialDelay={0.35}
+                    className="flex flex-wrap items-center justify-center gap-3"
+                  >
                     <StaggerItem variants={itemVariants}>
                       <Tooltip>
                         <TooltipTrigger asChild>
@@ -437,13 +590,13 @@ export default function SessionPage() {
                             <Button
                               onClick={toggleMute}
                               variant={muted ? 'destructive' : 'default'}
-                              size="sm"
-                              className="h-10 px-4"
+                              size="xl"
+                              className={primaryControlButtonClass}
                             >
                               {muted ? (
-                                <MicOff className="size-4 mr-2" />
+                                <MicOff className="mr-2.5 size-6" />
                               ) : (
-                                <Mic className="size-4 mr-2" />
+                                <Mic className="mr-2.5 size-6" />
                               )}
                               {muted ? 'Unmute' : 'Mute'}
                             </Button>
@@ -462,15 +615,16 @@ export default function SessionPage() {
                             <Button
                               onClick={toggleVideo}
                               variant={videoOn ? 'default' : 'secondary'}
-                              size="sm"
-                              className="h-10 px-4"
+                              size="xl"
+                              className={primaryControlButtonClass}
+                              disabled={videoBusy}
                             >
                               {videoOn ? (
-                                <Video className="size-4 mr-2" />
+                                <Video className="mr-2.5 size-6" />
                               ) : (
-                                <VideoOff className="size-4 mr-2" />
+                                <VideoOff className="mr-2.5 size-6" />
                               )}
-                              Camera
+                              {videoBusy ? 'Switching...' : 'Camera'}
                             </Button>
                           </motion.div>
                         </TooltipTrigger>
@@ -480,7 +634,7 @@ export default function SessionPage() {
                       </Tooltip>
                     </StaggerItem>
 
-                    <Separator orientation="vertical" className="h-6" />
+                    <Separator orientation="vertical" className="hidden h-9 lg:block" />
 
                     <StaggerItem variants={itemVariants}>
                       <Tooltip>
@@ -489,10 +643,10 @@ export default function SessionPage() {
                             <Button
                               variant="outline"
                               onClick={() => setShowTui(true)}
-                              size="sm"
-                              className="h-10 border-primary/30 bg-background/70 px-4"
+                              size="xl"
+                              className={outlineControlButtonClass}
                             >
-                              <Terminal className="size-4 mr-2" />
+                              <Terminal className="mr-2.5 size-6" />
                               TUI
                             </Button>
                           </motion.div>
@@ -508,16 +662,16 @@ export default function SessionPage() {
                         <Button
                           onClick={() => router.refresh()}
                           variant="outline"
-                          size="sm"
-                          className="h-10 border-primary/30 bg-background/70 px-4"
+                          size="xl"
+                          className={outlineControlButtonClass}
                         >
-                          <RefreshCw className="size-4 mr-2" />
+                          <RefreshCw className="mr-2.5 size-6" />
                           Reconnect
                         </Button>
                       </motion.div>
                     </StaggerItem>
 
-                    <Separator orientation="vertical" className="h-6" />
+                    <Separator orientation="vertical" className="hidden h-9 lg:block" />
 
                     <StaggerItem variants={itemVariants}>
                       <Tooltip>
@@ -537,10 +691,10 @@ export default function SessionPage() {
                                 router.push(`/session/${sessionId}/summary`);
                               }}
                               variant="destructive"
-                              size="sm"
-                              className="h-10 px-4 salus-glow-border"
+                              size="xl"
+                              className={destructiveControlButtonClass}
                             >
-                              <PhoneOff className="size-4 mr-2" />
+                              <PhoneOff className="mr-2.5 size-6" />
                               End Call
                             </Button>
                           </motion.div>
@@ -554,15 +708,15 @@ export default function SessionPage() {
             </AnimatedContainer>
           </AnimatedContainer>
 
-          <AnimatedContainer animation="slideInRight" delay={0.2} className="flex flex-col gap-4 min-h-0">
-            <Card className="flex-1 flex flex-col min-h-0 border-primary/20 salus-glassmorphic shadow-lg">
-              <CardHeader className="shrink-0 pb-3">
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <MessageSquare className="size-4" />
-                  Chat
+          <AnimatedContainer animation="slideInRight" delay={0.2} className="xl:col-span-2 flex flex-col gap-4 min-h-0">
+            <Card className="flex-1 flex flex-col min-h-0 border-primary/30 salus-glassmorphic salus-neon-panel shadow-lg min-h-[26rem]">
+              <CardHeader className="shrink-0 pb-4">
+                <CardTitle className="flex items-center gap-3 text-2xl font-semibold">
+                  <MessageSquare className="size-6" />
+                  Session Chat
                 </CardTitle>
-                <CardDescription>
-                  Communicate during the session
+                <CardDescription className="text-base text-muted-foreground/90">
+                  Live messages with your care partner
                 </CardDescription>
               </CardHeader>
               <CardContent className="flex-1 flex flex-col gap-3 min-h-0">
@@ -573,18 +727,18 @@ export default function SessionPage() {
                         <div
                           className={`flex ${m.sender === role ? 'justify-end' : 'justify-start'}`}
                         >
-                          <motion.div
-                            whileHover={{ scale: 1.02 }}
-                            className={`max-w-[85%] rounded-xl px-4 py-2.5 shadow-sm ${
-                              m.sender === role
-                                ? 'bg-primary text-primary-foreground salus-mesh-gradient'
-                                : 'bg-secondary/70 text-foreground backdrop-blur-sm'
-                             }`}
-                           >
-                            <div className="text-xs opacity-75 mb-1 font-medium">
-                              {m.sender === 'doctor' ? 'Doctor' : 'Patient'}
-                            </div>
-                            <p className="text-base leading-relaxed">{m.text}</p>
+                           <motion.div
+                             whileHover={{ scale: 1.02 }}
+                            className={`max-w-[88%] rounded-xl px-4 py-3 shadow-sm ${
+                               m.sender === role
+                                 ? 'bg-primary text-primary-foreground salus-mesh-gradient'
+                                 : 'bg-secondary/70 text-foreground backdrop-blur-sm'
+                              }`}
+                            >
+                             <div className="mb-1 text-sm font-semibold opacity-80">
+                               {m.sender === 'doctor' ? 'Doctor' : 'Patient'}
+                             </div>
+                             <p className="text-base leading-relaxed">{m.text}</p>
                           </motion.div>
                         </div>
                       </MessageAnimation>
@@ -595,7 +749,7 @@ export default function SessionPage() {
                 <div className="flex gap-2 shrink-0">
                   <Textarea
                     placeholder="Type a message..."
-                    className="min-h-[44px] resize-none flex-1 bg-background/90 border-primary/20 focus:border-primary/40 transition-colors"
+                    className="min-h-[60px] resize-none flex-1 bg-background/90 border-primary/25 px-4 py-3 text-base focus:border-primary/50 transition-colors"
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' && !e.shiftKey) {
                         e.preventDefault();
@@ -606,7 +760,7 @@ export default function SessionPage() {
                   <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}>
                     <Button
                       size="icon"
-                      className="h-[44px] w-11 salus-button-gradient"
+                      className="size-[60px] rounded-xl salus-button-gradient salus-neon-pulse-btn"
                       onClick={() => {
                         const textarea = document.querySelector(
                           'textarea',
@@ -614,7 +768,7 @@ export default function SessionPage() {
                         sendMessage(textarea);
                       }}
                     >
-                      <Send className="size-4" />
+                      <Send className="size-6" />
                     </Button>
                   </motion.div>
                 </div>
