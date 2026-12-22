@@ -119,6 +119,7 @@ export class PeerJsEngine implements CallEngine {
 
     this.peer.on('error', (e) => {
       this.events.onError?.(e.message);
+      if (e.type === 'peer-unavailable') this.retryUnansweredCall();
     });
 
     this.setupDataChannelHandlers();
@@ -281,6 +282,18 @@ export class PeerJsEngine implements CallEngine {
       this.mediaRetryTimer = null;
       this.startOutgoingCall();
     }, 1200);
+  }
+
+  // The other person was not there yet. PeerJS leaves the unanswered call
+  // half-open without a close event, which would block every later attempt.
+  private retryUnansweredCall(): void {
+    if (!this.call || this.call.open) return;
+    try {
+      this.call.close();
+    } catch {}
+    this.call = null;
+    this.pc = null;
+    this.scheduleMediaRetry();
   }
 
   private emitConnected(): void {

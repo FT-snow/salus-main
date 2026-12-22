@@ -1,49 +1,32 @@
 'use client';
 
-import React, { Suspense, useEffect, useMemo, useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import {
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react';
+import dynamic from 'next/dynamic';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport } from 'ai';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import {
-  Conversation,
-  ConversationContent,
-  ConversationScrollButton,
-} from '@/components/ai-elements/conversation';
-import { Message, MessageContent } from '@/components/ai-elements/message';
-import {
-  PromptInput,
-  PromptInputBody,
-  type PromptInputMessage,
-  PromptInputModelSelect,
-  PromptInputModelSelectContent,
-  PromptInputModelSelectItem,
-  PromptInputModelSelectTrigger,
-  PromptInputModelSelectValue,
-  PromptInputSubmit,
-  PromptInputTextarea,
-  PromptInputToolbar,
-  PromptInputTools,
-} from '@/components/ai-elements/prompt-input';
-import { Action, Actions } from '@/components/ai-elements/actions';
-import { Response } from '@/components/ai-elements/response';
-import { Button } from '@/components/ui/button';
-import { ArrowLeft, CopyIcon, Plus, RefreshCcwIcon } from 'lucide-react';
-import {
-  Source,
-  Sources,
-  SourcesContent,
-  SourcesTrigger,
-} from '@/components/ai-elements/sources';
-import {
-  Reasoning,
-  ReasoningContent,
-  ReasoningTrigger,
-} from '@/components/ai-elements/reasoning';
-import { Loader } from '@/components/ai-elements/loader';
-import { Suggestion, Suggestions } from '@/components/ai-elements/suggestion';
+import { ArrowLeft, Plus, RefreshCw, Send, Square } from 'lucide-react';
+import { AppHeader } from '@/components/AppHeader';
+import { RichText } from '@/components/chat/RichText';
+import { CopyButton } from '@/components/CopyButton';
 import { useLanguage } from '@/components/LanguageProvider';
-import { LanguageSwitcher } from '@/components/LanguageSwitcher';
+import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
+import { useOnline } from '@/hooks/use-online';
+
+// Only patients who come from the queue need the live connection.
+const VisitWatcher = dynamic(
+  () => import('@/components/chat/VisitWatcher').then((m) => m.VisitWatcher),
+  { ssr: false },
+);
 
 const DEFAULT_MODEL =
   process.env.NEXT_PUBLIC_AI_MODEL || 'meta-llama/llama-3.1-8b-instruct';
@@ -52,303 +35,265 @@ const AVAILABLE_MODELS: Array<{ id: string; label: string }> = [
   { id: 'openai/gpt-4o-mini', label: 'YBot 2' },
 ];
 
-type ChatPart = {
-  type: string;
-  text?: string;
-  url?: string;
-};
+const transport = new DefaultChatTransport({ api: '/api/ai/chat' });
 
 function ChatPageContent({ onNewChat }: { onNewChat: () => void }) {
   const { t, lang } = useLanguage();
+  const online = useOnline();
+  const searchParams = useSearchParams();
+  const role = searchParams.get('role') === 'doctor' ? 'doctor' : 'patient';
+  const sessionId = searchParams.get('sessionId');
+
   const [input, setInput] = useState('');
   const [model, setModel] = useState<string>(DEFAULT_MODEL);
-  const [sessionId, setSessionId] = useState<string | null>(null);
-  const shouldReduceMotion = useReducedMotion();
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  const role = useMemo(
-    () => (searchParams.get('role') === 'doctor' ? 'doctor' : 'patient'),
-    [searchParams],
-  );
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const endRef = useRef<HTMLDivElement>(null);
 
-  const { messages, sendMessage, status, regenerate } = useChat({
-    transport: new DefaultChatTransport({ api: '/api/ai/chat' }),
+  const { messages, sendMessage, status, regenerate, stop, error } = useChat({
+    transport,
   });
+  const busy = status === 'submitted' || status === 'streaming';
+  const lastMessage = messages.at(-1);
+  const options = { body: { model, language: lang } };
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: follows new content
   useEffect(() => {
-    const sessionFromParams = searchParams.get('sessionId');
-    if (sessionFromParams) {
-      setSessionId(sessionFromParams);
-      return;
-    }
+    if (messages.length > 0) endRef.current?.scrollIntoView({ block: 'end' });
+  }, [messages, status]);
 
-    const referrer = document.referrer;
-    const waitingRoomMatch = referrer.match(/\/session\/([^/]+)\/waiting/);
-    if (waitingRoomMatch) {
-      setSessionId(waitingRoomMatch[1]);
-    }
-  }, [searchParams]);
-
-  const suggestions = [
-    t('chat.suggestion.1'),
-    t('chat.suggestion.2'),
-    t('chat.suggestion.3'),
-    t('chat.suggestion.4'),
-  ];
-
-  const handleSubmit = (message: PromptInputMessage) => {
-    const hasText = Boolean(message.text);
-    if (!hasText) return;
-
-    sendMessage(
-      {
-        text: message.text as string,
-      },
-      {
-        body: { model, language: lang },
-      },
-    );
+  function send(text: string) {
+    const trimmed = text.trim();
+    if (!trimmed || busy) return;
+    void sendMessage({ text: trimmed }, options);
     setInput('');
-  };
-
-  const handleBackToWaitingRoom = () => {
-    if (sessionId) {
-      router.push(`/session/${sessionId}/waiting?role=${role}&lang=${lang}`);
-      return;
-    }
-    router.back();
-  };
+    inputRef.current?.focus();
+  }
 
   return (
-    <motion.div
-      initial={shouldReduceMotion ? false : { opacity: 0, y: 10 }}
-      animate={shouldReduceMotion ? undefined : { opacity: 1, y: 0 }}
-      transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-      className="relative mx-auto h-dvh max-w-5xl p-3 sm:p-6"
-    >
-      <div className="flex h-full flex-col">
-        <div className="mb-3 flex items-center justify-between gap-2 sm:mb-4">
-          <div className="flex items-center gap-3">
-            <motion.div
-              whileTap={shouldReduceMotion ? undefined : { scale: 0.98 }}
-            >
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={handleBackToWaitingRoom}
-                className="flex items-center gap-2 border border-primary/20 bg-background/70"
-              >
-                <ArrowLeft className="h-4 w-4" />
-                {t('chat.backWaiting')}
+    <div className="flex min-h-dvh flex-col">
+      <AppHeader />
+      {sessionId ? <VisitWatcher sessionId={sessionId} role={role} /> : null}
+
+      <main
+        id="main"
+        className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-4 pt-6 sm:px-6"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-3xl font-semibold leading-tight">
+            {t('chat.title')}
+          </h1>
+          <div className="flex flex-wrap gap-2">
+            <Button asChild variant="outline">
+              {sessionId ? (
+                <Link
+                  href={`/session/${sessionId}/waiting?role=${role}&lang=${lang}`}
+                >
+                  <ArrowLeft aria-hidden />
+                  {t('chat.back')}
+                </Link>
+              ) : (
+                <Link href="/">
+                  <ArrowLeft aria-hidden />
+                  {t('common.home')}
+                </Link>
+              )}
+            </Button>
+            {messages.length > 0 ? (
+              <Button variant="outline" onClick={onNewChat}>
+                <Plus aria-hidden />
+                {t('chat.new')}
               </Button>
-            </motion.div>
-            <LanguageSwitcher />
+            ) : null}
           </div>
-          <motion.div
-            whileTap={shouldReduceMotion ? undefined : { scale: 0.98 }}
-          >
-            <Button
-              variant="default"
-              size="sm"
-              onClick={onNewChat}
-              className="flex items-center gap-2 salus-glow-border"
-            >
-              <Plus className="h-4 w-4" />
-              {t('chat.new')}
-            </Button>
-          </motion.div>
         </div>
+        <p className="mt-4 rounded-md bg-urgent-soft p-4 text-urgent">
+          {t('chat.limits')}
+        </p>
 
-        <Conversation className="h-full rounded-xl border border-primary/20 bg-card/95 shadow-md">
-          <ConversationContent>
-            <AnimatePresence initial={false} mode="popLayout">
-              {messages.map((message) => {
-                const parts = message.parts as Array<ChatPart>;
-                const sourceParts = parts.filter(
-                  (part) => part.type === 'source-url' && Boolean(part.url),
-                );
-
-                return (
-                  <motion.div
-                    key={message.id}
-                    layout
-                    initial={
-                      shouldReduceMotion
-                        ? false
-                        : { opacity: 0, y: 10, scale: 0.995 }
-                    }
-                    animate={
-                      shouldReduceMotion
-                        ? undefined
-                        : { opacity: 1, y: 0, scale: 1 }
-                    }
-                    exit={
-                      shouldReduceMotion ? undefined : { opacity: 0, y: -6 }
-                    }
-                    transition={{ duration: 0.2 }}
-                    className="mb-3"
+        {messages.length === 0 ? (
+          <section className="my-8">
+            <h2 className="text-2xl font-semibold">{t('chat.empty')}</h2>
+            <p className="mt-1 text-lg">{t('chat.emptyBody')}</p>
+            <ul className="mt-5 grid gap-3 sm:grid-cols-2">
+              {(['1', '2', '3', '4'] as const).map((n) => (
+                <li key={n}>
+                  <button
+                    type="button"
+                    onClick={() => send(t(`chat.suggestion.${n}`))}
+                    className="h-full min-h-14 w-full cursor-pointer rounded-md bg-secondary p-4 text-left text-lg leading-snug hover:bg-accent"
                   >
-                    {message.role === 'assistant' && sourceParts.length > 0 ? (
-                      <Sources>
-                        <SourcesTrigger count={sourceParts.length} />
-                        {sourceParts.map((part, i) => (
-                          <SourcesContent key={`${message.id}-${i}`}>
-                            <Source
-                              href={part.url as string}
-                              title={part.url as string}
-                            />
-                          </SourcesContent>
-                        ))}
-                      </Sources>
-                    ) : null}
+                    {t(`chat.suggestion.${n}`)}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
 
-                    {parts.map((part, i) => {
-                      if (part.type === 'text') {
-                        return (
-                          <div key={`${message.id}-${i}`}>
-                            <Message from={message.role}>
-                              <MessageContent>
-                                <Response>{part.text}</Response>
-                              </MessageContent>
-                            </Message>
-                            {message.role === 'assistant' &&
-                            message.id === messages.at(-1)?.id ? (
-                              <Actions className="mt-2">
-                                <Action
-                                  onClick={() => regenerate()}
-                                  label={t('chat.retry')}
-                                >
-                                  <RefreshCcwIcon className="size-3" />
-                                </Action>
-                                <Action
-                                  onClick={() =>
-                                    navigator.clipboard.writeText(
-                                      part.text || '',
-                                    )
-                                  }
-                                  label={t('chat.copy')}
-                                >
-                                  <CopyIcon className="size-3" />
-                                </Action>
-                              </Actions>
-                            ) : null}
-                          </div>
-                        );
-                      }
+        <ol className="my-6 grid flex-1 content-start gap-6" aria-live="polite">
+          {messages.map((message) => {
+            const text = message.parts
+              .filter((p) => p.type === 'text')
+              .map((p) => p.text)
+              .join('');
+            const reasoning = message.parts
+              .filter((p) => p.type === 'reasoning')
+              .map((p) => p.text)
+              .join('');
+            const sources = message.parts.filter(
+              (p) => p.type === 'source-url',
+            );
+            const own = message.role === 'user';
+            if (!text && !reasoning) return null;
 
-                      if (part.type === 'reasoning') {
-                        return (
-                          <Reasoning
-                            key={`${message.id}-${i}`}
-                            className="w-full"
-                            isStreaming={
-                              status === 'streaming' &&
-                              i === parts.length - 1 &&
-                              message.id === messages.at(-1)?.id
-                            }
+            return (
+              <li key={message.id} className={own ? 'justify-self-end' : ''}>
+                <p className="mb-1 text-sm text-muted-foreground">
+                  {own ? t('chat.you') : t('chat.title')}
+                </p>
+                <div
+                  className={
+                    own
+                      ? 'max-w-xl rounded-md bg-primary px-4 py-3 text-lg text-white'
+                      : 'text-lg'
+                  }
+                >
+                  {own ? (
+                    <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+                      {text}
+                    </p>
+                  ) : (
+                    <RichText>{text}</RichText>
+                  )}
+                </div>
+                {reasoning ? (
+                  <details className="mt-2">
+                    <summary className="flex min-h-11 cursor-pointer items-center font-semibold text-primary underline underline-offset-4">
+                      {t('chat.reasoning')}
+                    </summary>
+                    <div className="rounded-md bg-muted p-4">
+                      <RichText>{reasoning}</RichText>
+                    </div>
+                  </details>
+                ) : null}
+                {sources.length > 0 ? (
+                  <div className="mt-2">
+                    <p className="font-semibold">{t('chat.sources')}</p>
+                    <ul>
+                      {sources.map((s) => (
+                        <li key={s.sourceId}>
+                          <a
+                            href={s.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex min-h-11 items-center text-primary underline underline-offset-4 [overflow-wrap:anywhere]"
                           >
-                            <ReasoningTrigger />
-                            <ReasoningContent>
-                              {part.text ?? ''}
-                            </ReasoningContent>
-                          </Reasoning>
-                        );
-                      }
-
-                      return null;
-                    })}
-                  </motion.div>
-                );
-              })}
-            </AnimatePresence>
-
-            {status === 'submitted' ? <Loader /> : null}
-          </ConversationContent>
-          <ConversationScrollButton />
-        </Conversation>
-
-        <div className="mb-2 mt-3 rounded-md border border-primary/15 bg-secondary/30 p-2">
-          <Suggestions>
-            {suggestions.map((s) => (
-              <motion.div
-                key={s}
-                whileHover={shouldReduceMotion ? undefined : { y: -1 }}
-                whileTap={shouldReduceMotion ? undefined : { scale: 0.99 }}
-              >
-                <Suggestion
-                  suggestion={s}
-                  onClick={(sugg) => sendMessage({ text: sugg })}
-                />
-              </motion.div>
-            ))}
-          </Suggestions>
-        </div>
-
-        <PromptInput
-          onSubmit={handleSubmit}
-          className="mt-1 border border-primary/15 bg-card/95"
-        >
-          <PromptInputBody>
-            <PromptInputTextarea
-              onChange={(e) => setInput(e.target.value)}
-              value={input}
-            />
-          </PromptInputBody>
-          <PromptInputToolbar>
-            <PromptInputTools>
-              <PromptInputModelSelect
-                onValueChange={(v) => setModel(v)}
-                value={model}
-              >
-                <PromptInputModelSelectTrigger>
-                  <PromptInputModelSelectValue />
-                </PromptInputModelSelectTrigger>
-                <PromptInputModelSelectContent>
-                  {AVAILABLE_MODELS.map((modelOption) => (
-                    <PromptInputModelSelectItem
-                      key={modelOption.id}
-                      value={modelOption.id}
+                            {s.title ?? s.url}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+                {!own && text && !busy && message.id === lastMessage?.id ? (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <CopyButton label={t('chat.copy')} getValue={() => text} />
+                    <Button
+                      variant="outline"
+                      onClick={() => void regenerate(options)}
                     >
-                      {modelOption.label}
-                    </PromptInputModelSelectItem>
-                  ))}
-                </PromptInputModelSelectContent>
-              </PromptInputModelSelect>
-            </PromptInputTools>
-            <PromptInputSubmit
-              disabled={!input && status !== 'streaming'}
-              status={status}
+                      <RefreshCw aria-hidden />
+                      {t('chat.retry')}
+                    </Button>
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
+          {status === 'submitted' ? (
+            <li className="text-lg text-muted-foreground">
+              {t('chat.thinking')}
+            </li>
+          ) : null}
+        </ol>
+
+        <div role="alert">
+          {error ? (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md bg-emergency-soft p-4 text-destructive">
+              <p className="text-lg font-semibold">
+                {online ? t('chat.error') : t('common.offline')}
+              </p>
+              <Button
+                variant="outline"
+                onClick={() => void regenerate(options)}
+              >
+                {t('common.retry')}
+              </Button>
+            </div>
+          ) : null}
+        </div>
+        <div ref={endRef} />
+
+        <form
+          className="sticky bottom-0 bg-background pb-4 pt-2"
+          onSubmit={(e: FormEvent) => {
+            e.preventDefault();
+            send(input);
+          }}
+        >
+          <div className="flex items-end gap-2">
+            <Textarea
+              ref={inputRef}
+              rows={1}
+              aria-label={t('chat.placeholder')}
+              placeholder={t('chat.placeholder')}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e: KeyboardEvent) => {
+                if (
+                  e.key === 'Enter' &&
+                  !e.shiftKey &&
+                  !e.nativeEvent.isComposing
+                ) {
+                  e.preventDefault();
+                  send(input);
+                }
+              }}
+              className="max-h-40 min-h-12 resize-none text-lg"
             />
-          </PromptInputToolbar>
-        </PromptInput>
-      </div>
-    </motion.div>
-  );
-}
-
-function ChatPageLoading() {
-  const { t } = useLanguage();
-
-  return (
-    <div className="relative mx-auto h-dvh max-w-5xl p-3 sm:p-6">
-      <div className="flex h-full flex-col">
-        <div className="mb-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled
-              className="flex items-center gap-2"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              {t('chat.backWaiting')}
-            </Button>
+            {busy ? (
+              <Button
+                type="button"
+                variant="secondary"
+                className="min-h-12"
+                onClick={() => void stop()}
+              >
+                <Square aria-hidden />
+                {t('chat.stop')}
+              </Button>
+            ) : (
+              <Button type="submit" className="min-h-12">
+                <Send aria-hidden />
+                {t('chat.send')}
+              </Button>
+            )}
           </div>
-        </div>
-        <div className="flex flex-1 items-center justify-center">
-          <Loader />
-        </div>
-      </div>
+          <label className="mt-2 inline-flex min-h-11 items-center gap-2 text-muted-foreground">
+            {t('chat.model')}
+            <select
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
+              className="h-11 cursor-pointer rounded-md border border-input bg-background px-2 text-foreground"
+            >
+              {AVAILABLE_MODELS.map(({ id, label }) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </form>
+      </main>
     </div>
   );
 }
@@ -356,15 +301,12 @@ function ChatPageLoading() {
 export default function ChatPage() {
   const [chatKey, setChatKey] = useState(0);
 
-  const handleNewChat = () => {
-    setChatKey((k) => k + 1);
-  };
-
   return (
-    <Suspense fallback={<ChatPageLoading />}>
-      <div key={chatKey}>
-        <ChatPageContent onNewChat={handleNewChat} />
-      </div>
+    <Suspense fallback={<AppHeader />}>
+      <ChatPageContent
+        key={chatKey}
+        onNewChat={() => setChatKey((k) => k + 1)}
+      />
     </Suspense>
   );
 }

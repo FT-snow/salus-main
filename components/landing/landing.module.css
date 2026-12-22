@@ -1,0 +1,197 @@
+/* The hero is one set of radio buttons and sibling selectors, so stepping the
+   signal down works before any script has loaded. */
+.hero {
+  --field: var(--wine);
+  --ink: #fff;
+  --action: #fff;
+  --action-ink: var(--wine);
+  position: relative;
+  background: var(--field);
+  color: var(--ink);
+  transition: background-color 400ms ease;
+}
+
+.radio {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+}
+
+/* Colour drains from the whole field where :has() is supported. */
+.hero:has(#signal-sound:checked) {
+  --field: var(--rose);
+  --ink: var(--foreground);
+  --action: var(--wine);
+  --action-ink: #fff;
+}
+.hero:has(#signal-text:checked) {
+  --field: var(--blush);
+  --ink: var(--foreground);
+  --action: var(--wine);
+  --action-ink: #fff;
+}
+.hero:has(#signal-terminal:checked) {
+  --field: var(--night);
+}
+
+.action {
+  background: var(--action);
+  color: var(--action-ink);
+  transition:
+    background-color 200ms ease,
+    transform 150ms ease;
+}
+.action:hover {
+  background: color-mix(in srgb, var(--action) 86%, var(--rose));
+}
+.action:active {
+  transform: translateY(1px);
+}
+.hero a:focus-visible {
+  outline-color: currentColor;
+}
+
+.stage {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.screen {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: #2b1119;
+  color: #fff;
+}
+.pane {
+  position: absolute;
+  inset: 0;
+  display: none;
+}
+.pane img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 45% 12%;
+}
+.pixels img {
+  image-rendering: pixelated;
+}
+.chat {
+  background: #fff;
+  color: var(--foreground);
+  align-content: center;
+  gap: 1.25rem;
+  padding: 1.5rem clamp(1.25rem, 4vw, 4rem);
+}
+.terminal {
+  container-type: size;
+  background: #12060a;
+  place-items: center;
+}
+.terminal pre {
+  margin: 0;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: max(calc(100cqw / 48.6), calc(100cqh / 45));
+  line-height: 1;
+  color: #f3c9d5;
+}
+
+.note {
+  display: none;
+}
+
+.switch {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  background: #fff;
+  color: var(--foreground);
+}
+.switch label {
+  display: flex;
+  min-height: 4rem;
+  cursor: pointer;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  font-weight: 600;
+  transition: background-color 200ms ease;
+}
+.switch label:hover {
+  background: var(--blush);
+}
+
+.bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 1.125rem;
+}
+.bars i {
+  width: 5px;
+  background: currentColor;
+}
+.bars i:nth-child(1) {
+  height: 30%;
+}
+.bars i:nth-child(2) {
+  height: 53%;
+}
+.bars i:nth-child(3) {
+  height: 76%;
+}
+.bars i:nth-child(4) {
+  height: 100%;
+}
+.bars .off {
+  opacity: 0.25;
+}
+
+#signal-video:checked ~ .grid .paneVideo,
+#signal-sound:checked ~ .grid .paneSound,
+#signal-video:checked ~ .grid .noteVideo,
+#signal-sound:checked ~ .grid .noteSound,
+#signal-text:checked ~ .grid .noteText,
+#signal-terminal:checked ~ .grid .noteTerminal {
+  display: block;
+}
+#signal-text:checked ~ .grid .paneText,
+#signal-terminal:checked ~ .grid .paneTerminal {
+  display: grid;
+}
+#signal-video:checked ~ .grid label[for="signal-video"],
+#signal-sound:checked ~ .grid label[for="signal-sound"],
+#signal-text:checked ~ .grid label[for="signal-text"],
+#signal-terminal:checked ~ .grid label[for="signal-terminal"] {
+  background: var(--foreground);
+  color: #fff;
+}
+#signal-video:focus-visible ~ .grid label[for="signal-video"],
+#signal-sound:focus-visible ~ .grid label[for="signal-sound"],
+#signal-text:focus-visible ~ .grid label[for="signal-text"],
+#signal-terminal:focus-visible ~ .grid label[for="signal-terminal"] {
+  outline: 3px solid var(--ring);
+  outline-offset: -6px;
+  box-shadow: inset 0 0 0 3px #fff;
+}
+
+/* Position only, never opacity: text is readable whether or not this runs. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .rise {
+      animation: rise linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 90%;
+    }
+    @keyframes rise {
+      from {
+        transform: translateY(var(--rise, 28px));
+      }
+    }
+  }
+}

@@ -5,27 +5,27 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md border border-transparent text-sm font-medium tracking-tight transition-[color,background-color,border-color,transform] duration-200 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 aria-invalid:border-destructive active:scale-[0.99]",
+  "inline-flex items-center justify-center gap-2 text-center rounded-md border border-transparent text-base font-semibold transition-[color,background-color,border-color,transform] duration-200 disabled:pointer-events-none disabled:opacity-60 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 aria-invalid:ring-destructive/20 aria-invalid:border-destructive active:scale-[0.99]",
   {
     variants: {
       variant: {
-        default: 'bg-primary text-primary-foreground hover:bg-primary/90',
+        default: 'bg-primary text-primary-foreground hover:bg-[#54101f]',
         destructive:
-          'bg-destructive text-white hover:bg-destructive/90 focus-visible:ring-destructive/20',
+          'bg-destructive text-white hover:bg-[#8f0d14]',
         outline:
-          'border-border bg-background text-foreground hover:bg-muted hover:text-foreground',
+          'border-input bg-background text-foreground hover:bg-secondary',
         secondary:
-          'border-border bg-secondary text-secondary-foreground hover:bg-accent',
+          'bg-secondary text-secondary-foreground hover:bg-accent',
         ghost:
           'text-muted-foreground hover:border-border hover:bg-muted hover:text-foreground',
         link: 'h-auto border-none px-0 py-0 text-foreground underline-offset-4 hover:underline',
       },
       size: {
-        default: 'h-10 px-4 py-2 has-[>svg]:px-3',
-        sm: 'h-8 rounded-md gap-1.5 px-3 has-[>svg]:px-2.5',
-        lg: 'h-11 rounded-md px-6 has-[>svg]:px-4',
-        xl: 'h-[48px] rounded-lg px-5 text-sm has-[>svg]:px-4',
-        icon: 'size-9',
+        default: 'min-h-11 px-4 py-2',
+        sm: 'min-h-11 gap-1.5 px-3',
+        lg: 'min-h-13 px-6 py-3 text-lg',
+        xl: 'min-h-14 px-6 py-3 text-lg',
+        icon: 'size-11',
       },
     },
     defaultVariants: {

@@ -1,130 +1,170 @@
 'use client';
 
-import { useEffect, useMemo } from 'react';
+import { useEffect } from 'react';
+import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import { motion, useReducedMotion } from 'framer-motion';
 import { useQuery } from 'convex/react';
 import { api } from '@/convex/_generated/api';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { LanguageSwitcher } from '@/components/LanguageSwitcher';
+import { AppHeader } from '@/components/AppHeader';
+import {
+  ConnectionNotice,
+  useServerConnection,
+} from '@/components/ConnectionNotice';
+import { CopyButton } from '@/components/CopyButton';
 import { useLanguage } from '@/components/LanguageProvider';
-import { getTuiCommand, hasPublicTuiRelay } from '@/lib/tui-command';
+import { TriageDetails } from '@/components/TriageDetails';
+import { VisitMessage } from '@/components/VisitMessage';
+import { Button } from '@/components/ui/button';
 
 export default function WaitingRoomPage() {
-  const params = useParams<{ id: string }>();
+  const { id: sessionId } = useParams<{ id: string }>();
   const router = useRouter();
   const { t, lang } = useLanguage();
-  const searchParams = useSearchParams();
-  const shouldReduceMotion = useReducedMotion();
-  const sessionId = useMemo(
-    () => (Array.isArray(params?.id) ? params.id[0] : params?.id) ?? '',
-    [params],
-  );
+  const role =
+    useSearchParams().get('role') === 'doctor' ? 'doctor' : 'patient';
+  const session = useQuery(api.index.getSession, { sessionId });
+  const { connected } = useServerConnection();
 
-  const session = useQuery(
-    api.index.getSession,
-    sessionId ? { sessionId } : 'skip',
-  );
-  const role = useMemo(
-    () => (searchParams.get('role') === 'doctor' ? 'doctor' : 'patient'),
-    [searchParams],
-  );
+  const visitHref = `/session/${sessionId}?role=${role}&lang=${lang}`;
+  const opened =
+    session?.status === 'claimed' || session?.status === 'in_call';
 
   useEffect(() => {
-    if (!sessionId) return;
-    if (
-      session &&
-      (session.status === 'claimed' || session.status === 'in_call')
-    ) {
-      router.push(`/session/${sessionId}?role=${role}&lang=${lang}`);
-    }
-  }, [session, sessionId, role, router, lang]);
+    if (opened) router.replace(visitHref);
+  }, [opened, router, visitHref]);
 
-  const tuiCommand = getTuiCommand(sessionId);
-  const publicRelayAvailable = hasPublicTuiRelay();
+  if (session === undefined) {
+    return <VisitMessage title={t('waiting.loading')} busy />;
+  }
+  if (session === null) {
+    return (
+      <VisitMessage
+        title={t('waiting.missingTitle')}
+        body={t('waiting.missingBody')}
+      >
+        <Button asChild size="lg">
+          <Link href="/patient">{t('landing.start')}</Link>
+        </Button>
+      </VisitMessage>
+    );
+  }
+  if (session.status === 'ended') {
+    return (
+      <VisitMessage
+        title={t('waiting.endedTitle')}
+        body={t('waiting.endedBody')}
+      >
+        <Button asChild size="lg">
+          <Link
+            href={`/session/${sessionId}/summary?role=${role}&lang=${lang}`}
+          >
+            {t('session.openSummary')}
+          </Link>
+        </Button>
+        <Button asChild size="lg" variant="outline">
+          <Link href="/patient">{t('summary.new')}</Link>
+        </Button>
+      </VisitMessage>
+    );
+  }
+  if (opened) {
+    return (
+      <VisitMessage title={t('waiting.opening')} busy>
+        <Button asChild size="lg">
+          <Link href={visitHref}>{t('waiting.openNow')}</Link>
+        </Button>
+      </VisitMessage>
+    );
+  }
 
   return (
-    <main className="mx-auto max-w-4xl px-4 py-10">
-      <motion.div
-        initial={shouldReduceMotion ? false : { opacity: 0, y: 12 }}
-        animate={shouldReduceMotion ? undefined : { opacity: 1, y: 0 }}
-        transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-      >
-        <Card className="border-primary/20 bg-card/96 text-card-foreground shadow-md">
-          <CardHeader>
-            <div className="flex items-start justify-between gap-3">
-              <CardTitle>{t('waiting.title')}</CardTitle>
-              <LanguageSwitcher />
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            <div className="rounded-md border border-primary/20 bg-secondary/35 p-4">
-              <p className="text-sm text-muted-foreground">
-                {t('waiting.sessionId')}
+    <>
+      <AppHeader />
+      <ConnectionNotice />
+      <main id="main">
+        <section className="bg-wine text-white">
+          <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14">
+            <h1 className="text-4xl font-semibold leading-none sm:text-5xl">
+              {t('waiting.title')}
+            </h1>
+            <p className="mt-4 max-w-2xl text-xl leading-snug">
+              {t('waiting.keepOpen')}
+            </p>
+            <div className="mt-8 grid gap-x-10 gap-y-5 md:grid-cols-3">
+              <p className="text-lg font-semibold leading-snug">
+                {t('waiting.notOpened')}
               </p>
-              <div className="mt-2 flex items-center gap-2">
-                <Input
-                  readOnly
-                  value={sessionId}
-                  className="font-mono bg-background/80"
-                />
-                <Button
-                  type="button"
-                  onClick={() => navigator.clipboard.writeText(sessionId)}
-                >
-                  {t('common.copy')}
-                </Button>
-              </div>
+              <p className="text-lg leading-snug">{t('waiting.unknown')}</p>
+              <p className="text-lg leading-snug">{t('waiting.order')}</p>
             </div>
+            <p role="status" className="mt-8 flex items-center gap-2.5">
+              <span
+                aria-hidden
+                className={`size-3 rounded-full ${connected ? 'bg-[#8fe0b4]' : 'border-2 border-white'}`}
+              />
+              {connected ? t('common.live') : t('common.notLive')}
+            </p>
+          </div>
+        </section>
 
-            <div className="rounded-md border border-dashed border-primary/35 bg-background/75 p-4">
-              <p className="text-sm text-muted-foreground">
-                {publicRelayAvailable
-                  ? t('waiting.unstable')
-                  : t('waiting.noRelay')}
+        <section className="bg-emergency-soft">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-4 sm:px-6">
+            <h2 className="text-lg font-semibold">{t('waiting.worse')}</h2>
+            <Button asChild variant="destructive">
+              <Link href="/emergency">{t('waiting.worseLink')}</Link>
+            </Button>
+          </div>
+        </section>
+
+        <div className="mx-auto grid max-w-6xl gap-x-16 gap-y-12 px-4 py-10 sm:px-6 md:grid-cols-2">
+          <div className="grid content-start gap-12">
+            <section>
+              <h2 className="mb-4 text-2xl font-semibold">
+                {t('waiting.requestTitle')}
+              </h2>
+              <TriageDetails triage={session.triage} />
+            </section>
+            <section>
+              <h2 className="text-2xl font-semibold">
+                {t('waiting.codeTitle')}
+              </h2>
+              <p className="mt-2">{t('waiting.codeBody')}</p>
+              <CopyButton
+                className="mt-4"
+                label={t('waiting.copyLink')}
+                getValue={() => window.location.href}
+              />
+              <p className="mt-4 text-muted-foreground">
+                {t('waiting.code')}:{' '}
+                <span className="font-semibold text-foreground [overflow-wrap:anywhere]">
+                  {sessionId}
+                </span>
               </p>
-              <div className="mt-2 flex items-center gap-2">
-                <Input
-                  readOnly
-                  value={tuiCommand}
-                  className="font-mono bg-background/80"
-                />
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => navigator.clipboard.writeText(tuiCommand)}
-                >
-                  {t('common.copy')}
-                </Button>
-              </div>
-            </div>
+            </section>
+          </div>
 
-            <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
-              <Button
-                variant="outline"
-                className="w-full sm:w-auto"
-                onClick={() =>
-                  router.push(
-                    `/chat?sessionId=${sessionId}&role=${role}&lang=${lang}`,
-                  )
-                }
-              >
-                {t('waiting.openAiChat')}
+          <section>
+            <h2 className="mb-4 text-2xl font-semibold">
+              {t('waiting.readyTitle')}
+            </h2>
+            <ul className="grid list-disc gap-3 pl-5 text-lg marker:text-primary">
+              <li>{t('waiting.ready1')}</li>
+              <li>{t('waiting.ready2')}</li>
+              <li>{t('waiting.ready3')}</li>
+            </ul>
+            <div className="mt-8 rounded-md bg-secondary p-5">
+              <Button asChild variant="outline">
+                <Link
+                  href={`/chat?sessionId=${sessionId}&role=${role}&lang=${lang}`}
+                >
+                  {t('waiting.openAiChat')}
+                </Link>
               </Button>
-              <Button
-                className="w-full sm:w-auto"
-                onClick={() =>
-                  router.push(`/session/${sessionId}?role=${role}&lang=${lang}`)
-                }
-              >
-                {t('waiting.goCall')}
-              </Button>
+              <p className="mt-3">{t('waiting.aiNote')}</p>
             </div>
-          </CardContent>
-        </Card>
-      </motion.div>
-    </main>
+          </section>
+        </div>
+      </main>
+    </>
   );
 }

@@ -1,107 +1,137 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { motion, useReducedMotion } from 'framer-motion';
 import { useMutation } from 'convex/react';
+import { Loader2, Phone } from 'lucide-react';
 import { api } from '@/convex/_generated/api';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { AppHeader } from '@/components/AppHeader';
+import {
+  ConnectionNotice,
+  useServerConnection,
+} from '@/components/ConnectionNotice';
 import { useLanguage } from '@/components/LanguageProvider';
-import { LanguageSwitcher } from '@/components/LanguageSwitcher';
+import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
+import { generateSessionId } from '@/lib/triage';
 
-function generateSessionId(): string {
-  const arr = new Uint8Array(16);
-  crypto.getRandomValues(arr);
-  return Array.from(arr)
-    .map((b) => (b % 36).toString(36))
-    .join('');
-}
+const NUMBERS = ['112', '911', '999'] as const;
 
 export default function EmergencyPage() {
   const router = useRouter();
   const { t, lang } = useLanguage();
+  const { connected } = useServerConnection();
   const enqueue = useMutation(api.index.enqueueSession);
-  const shouldReduceMotion = useReducedMotion();
-  const [error, setError] = useState<string | null>(null);
-  const [enqueuedSessionId, setEnqueuedSessionId] = useState<string | null>(
-    null,
-  );
+  const [details, setDetails] = useState('');
+  const [joining, setJoining] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const sessionIdRef = useRef<string | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const sessionId = generateSessionId();
-        setEnqueuedSessionId(sessionId);
-        await enqueue({
-          sessionId,
-          triage: {
-            category: 'general',
-            urgency: 'emergency',
-            language: lang,
-            symptoms: t('emergency.assistanceRequested'),
-          },
-        });
-        if (!cancelled)
-          router.replace(
-            `/session/${sessionId}/waiting?role=patient&lang=${lang}`,
-          );
-      } catch {
-        setError(t('emergency.failed'));
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [enqueue, router, lang, t]);
+  async function join(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (joining) return;
+    setJoining(true);
+    setFailed(false);
+    sessionIdRef.current ??= generateSessionId();
+    const sessionId = sessionIdRef.current;
+    try {
+      await enqueue({
+        sessionId,
+        triage: {
+          category: 'general',
+          urgency: 'emergency',
+          language: lang,
+          symptoms: details.trim() || t('emergency.assistanceRequested'),
+        },
+      });
+      router.replace(`/session/${sessionId}/waiting?role=patient&lang=${lang}`);
+    } catch {
+      setFailed(true);
+      setJoining(false);
+    }
+  }
 
   return (
-    <main className="mx-auto max-w-4xl px-4 py-10">
-      <motion.div
-        initial={shouldReduceMotion ? false : { opacity: 0, y: 12 }}
-        animate={shouldReduceMotion ? undefined : { opacity: 1, y: 0 }}
-        transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-      >
-        <Card className="border-destructive/35 bg-card/95 text-card-foreground shadow-md">
-          <CardHeader>
-            <div className="mb-2 flex justify-end">
-              <LanguageSwitcher />
+    <>
+      <AppHeader />
+      <main id="main">
+        <section className="bg-emergency text-white">
+          <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6 sm:py-14">
+            <h1 className="text-4xl font-semibold leading-none sm:text-6xl">
+              {t('emergency.title')}
+            </h1>
+            <p className="mt-5 max-w-2xl text-xl leading-snug">
+              {t('emergency.body')}
+            </p>
+            <ul className="mt-8 grid gap-3 sm:grid-cols-3">
+              {NUMBERS.map((number) => (
+                <li key={number}>
+                  <a
+                    href={`tel:${number}`}
+                    className="flex h-full min-h-14 items-center gap-3 rounded-md bg-white p-4 text-emergency hover:bg-emergency-soft focus-visible:outline-white"
+                  >
+                    <Phone className="size-6 shrink-0" aria-hidden />
+                    <span>
+                      <span className="block text-xl font-semibold leading-tight">
+                        {t('emergency.call', { number })}
+                      </span>
+                      <span className="block leading-snug">
+                        {t(`emergency.where${number}`)}
+                      </span>
+                    </span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-5">{t('emergency.other')}</p>
+          </div>
+        </section>
+
+        <ConnectionNotice />
+        <section className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
+          <h2 className="text-2xl font-semibold leading-tight">
+            {t('emergency.queueTitle')}
+          </h2>
+          <p className="mt-3 text-lg">{t('emergency.queueBody')}</p>
+          <form onSubmit={join} className="mt-6 grid gap-4">
+            <div className="grid gap-2">
+              <label htmlFor="details" className="text-lg font-semibold">
+                {t('emergency.details')}
+              </label>
+              <Textarea
+                id="details"
+                rows={3}
+                className="text-lg"
+                value={details}
+                onChange={(e) => setDetails(e.target.value)}
+              />
             </div>
-            <CardTitle className="text-destructive">
-              {t('emergency.starting')}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {error ? (
-              <>
-                <div className="text-sm text-destructive">{error}</div>
-                <div className="flex gap-2">
-                  <Button onClick={() => router.replace('/')}>
-                    {t('emergency.back')}
-                  </Button>
-                  {enqueuedSessionId ? (
-                    <Button
-                      variant="secondary"
-                      onClick={() =>
-                        router.replace(
-                          `/session/${enqueuedSessionId}/waiting?role=patient&lang=${lang}`,
-                        )
-                      }
-                    >
-                      {t('emergency.openWaiting')}
-                    </Button>
-                  ) : null}
-                </div>
-              </>
-            ) : (
-              <div className="rounded-md border border-primary/20 bg-secondary/40 p-3 text-sm text-muted-foreground">
-                {t('emergency.waiting')}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </motion.div>
-    </main>
+            <div role="status">
+              {joining && !connected ? (
+                <p className="rounded-md bg-urgent-soft p-4 text-urgent">
+                  {t('patient.sendingOffline')}
+                </p>
+              ) : null}
+              {failed ? (
+                <p className="rounded-md bg-emergency-soft p-4 font-semibold text-destructive">
+                  {t('emergency.failed')}
+                </p>
+              ) : null}
+            </div>
+            <Button
+              type="submit"
+              size="lg"
+              disabled={joining}
+              className="justify-self-start max-sm:w-full"
+            >
+              {joining ? (
+                <Loader2 className="size-5 animate-spin" aria-hidden />
+              ) : null}
+              {joining ? t('emergency.joining') : t('emergency.join')}
+            </Button>
+          </form>
+        </section>
+      </main>
+    </>
   );
 }

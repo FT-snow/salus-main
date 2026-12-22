@@ -1,109 +1,127 @@
 'use client';
 
-import { useMemo } from 'react';
-import { useParams } from 'next/navigation';
-import { motion, useReducedMotion } from 'framer-motion';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import Link from 'next/link';
+import { useParams, useSearchParams } from 'next/navigation';
+import { useQuery } from 'convex/react';
+import { api } from '@/convex/_generated/api';
+import { AppHeader } from '@/components/AppHeader';
+import { ConnectionNotice } from '@/components/ConnectionNotice';
 import { useLanguage } from '@/components/LanguageProvider';
-import { LanguageSwitcher } from '@/components/LanguageSwitcher';
-import { LANGUAGE_LABELS } from '@/lib/i18n';
+import { TriageDetails } from '@/components/TriageDetails';
+import { VisitMessage } from '@/components/VisitMessage';
+import { Button } from '@/components/ui/button';
 
 export default function SummaryPage() {
-  const params = useParams<{ id: string }>();
-  const { t } = useLanguage();
-  const shouldReduceMotion = useReducedMotion();
-  const sessionId = useMemo(
-    () => (Array.isArray(params?.id) ? params.id[0] : params?.id) ?? '',
-    [params],
-  );
+  const { id: sessionId } = useParams<{ id: string }>();
+  const { t, lang } = useLanguage();
+  const role =
+    useSearchParams().get('role') === 'doctor' ? 'doctor' : 'patient';
+  const session = useQuery(api.index.getSession, { sessionId });
+  const notes = useQuery(api.index.getNotes, { sessionId });
+  const messages = useQuery(api.index.listMessages, { sessionId });
 
-  const triageRaw =
-    typeof window !== 'undefined'
-      ? localStorage.getItem(`salus:session:${sessionId}:triage`)
-      : null;
-  const triage = triageRaw ? JSON.parse(triageRaw) : null;
-  const notesRaw =
-    typeof window !== 'undefined'
-      ? localStorage.getItem(`salus:session:${sessionId}:notes`)
-      : null;
+  if (session === undefined) {
+    return <VisitMessage title={t('waiting.loading')} busy />;
+  }
+  if (session === null) {
+    return (
+      <VisitMessage
+        title={t('waiting.missingTitle')}
+        body={t('waiting.missingBody')}
+      >
+        <Button asChild size="lg">
+          <Link href="/patient">{t('landing.start')}</Link>
+        </Button>
+      </VisitMessage>
+    );
+  }
 
   return (
-    <main className="mx-auto max-w-4xl px-4 py-10">
-      <motion.div
-        initial={shouldReduceMotion ? false : { opacity: 0, y: 12 }}
-        animate={shouldReduceMotion ? undefined : { opacity: 1, y: 0 }}
-        transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-      >
-        <Card className="border-primary/20 bg-card/96 text-card-foreground shadow-md">
-          <CardHeader>
-            <div className="flex items-start justify-between gap-3">
-              <CardTitle>{t('summary.title')}</CardTitle>
-              <LanguageSwitcher />
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="rounded-md border border-primary/15 bg-secondary/35 p-3 text-sm text-muted-foreground">
-              {t('summary.session')}: {sessionId}
-            </div>
-            {triage ? (
-              <div className="space-y-1 rounded-md border border-primary/15 bg-background/80 p-3 text-sm">
-                <div>
-                  <span className="font-medium">{t('summary.category')}:</span>{' '}
-                  {triage.category}
-                </div>
-                <div>
-                  <span className="font-medium">{t('summary.urgency')}:</span>{' '}
-                  {triage.urgency}
-                </div>
-                <div>
-                  <span className="font-medium">{t('summary.language')}:</span>{' '}
-                  {LANGUAGE_LABELS[
-                    triage.language as keyof typeof LANGUAGE_LABELS
-                  ] || triage.language}
-                </div>
-                <div>
-                  <span className="font-medium">{t('summary.complaint')}:</span>{' '}
-                  {triage.symptoms}
-                </div>
-              </div>
+    <>
+      <AppHeader />
+      <ConnectionNotice />
+      <main id="main" className="mx-auto max-w-3xl px-4 pb-16 pt-8 sm:px-6">
+        <h1 className="text-4xl font-semibold leading-tight">
+          {t('summary.title')}
+        </h1>
+        <p className="mt-1 text-muted-foreground [overflow-wrap:anywhere]">
+          {t('waiting.code')}: {sessionId}
+        </p>
+
+        {session.status !== 'ended' ? (
+          <div className="no-print mt-6 flex flex-wrap items-center justify-between gap-3 rounded-md bg-urgent-soft p-4 text-urgent">
+            <p className="text-lg font-semibold">{t('summary.stillOpen')}</p>
+            <Button asChild variant="outline">
+              <Link href={`/session/${sessionId}?role=${role}&lang=${lang}`}>
+                {t('summary.return')}
+              </Link>
+            </Button>
+          </div>
+        ) : null}
+
+        <section className="mt-10">
+          <h2 className="text-2xl font-semibold">{t('summary.notes')}</h2>
+          <div className="mt-3 rounded-md bg-secondary p-5">
+            {notes === undefined ? (
+              <p>{t('common.loading')}</p>
+            ) : notes?.body.trim() ? (
+              <p className="whitespace-pre-wrap text-lg [overflow-wrap:anywhere]">
+                {notes.body}
+              </p>
             ) : (
-              <div className="text-sm text-muted-foreground">
-                {t('summary.noTriage')}
-              </div>
+              <p className="text-lg">{t('summary.noNotes')}</p>
             )}
+          </div>
+        </section>
 
-            {notesRaw ? (
-              <div className="space-y-1 rounded-md border border-primary/15 bg-background/80 p-3 text-sm">
-                <div className="font-medium">{t('summary.notes')}</div>
-                <div className="whitespace-pre-wrap text-muted-foreground">
-                  {notesRaw}
-                </div>
-              </div>
-            ) : null}
+        <section className="mt-10">
+          <h2 className="mb-4 text-2xl font-semibold">
+            {t('summary.request')}
+          </h2>
+          <TriageDetails triage={session.triage} />
+        </section>
 
-            <div className="rounded-md border border-dashed border-primary/35 bg-secondary/35 p-3 text-sm text-muted-foreground">
-              {t('summary.aiPending')}
-            </div>
+        <section className="mt-10">
+          <h2 className="text-2xl font-semibold">{t('summary.messages')}</h2>
+          {messages === undefined ? (
+            <p className="mt-3">{t('common.loading')}</p>
+          ) : messages.length === 0 ? (
+            <p className="mt-3 text-lg">{t('summary.noMessages')}</p>
+          ) : (
+            <ol className="mt-3 grid gap-3">
+              {messages.map((m) => (
+                <li key={m._id} className="text-lg">
+                  <span className="font-semibold">
+                    {m.sender === 'doctor'
+                      ? t('session.doctor')
+                      : t('session.patient')}
+                  </span>
+                  <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+                    {m.text}
+                  </p>
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
 
-            <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
-              <Button
-                variant="secondary"
-                className="w-full sm:w-auto"
-                onClick={() => window.print()}
-              >
-                {t('summary.print')}
-              </Button>
-              <Button
-                className="w-full sm:w-auto"
-                onClick={() => history.back()}
-              >
-                {t('summary.back')}
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      </motion.div>
-    </main>
+        {role === 'patient' ? (
+          <p className="mt-10 text-lg">{t('summary.keep')}</p>
+        ) : null}
+
+        <div className="no-print mt-8 flex flex-wrap gap-3">
+          <Button size="lg" onClick={() => window.print()}>
+            {t('summary.print')}
+          </Button>
+          <Button asChild size="lg" variant="outline">
+            {role === 'doctor' ? (
+              <Link href="/doctor/queue">{t('summary.queue')}</Link>
+            ) : (
+              <Link href="/patient">{t('summary.new')}</Link>
+            )}
+          </Button>
+        </div>
+      </main>
+    </>
   );
 }

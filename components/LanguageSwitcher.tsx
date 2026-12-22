@@ -1,40 +1,27 @@
 'use client';
 
-import { motion, useReducedMotion } from 'framer-motion';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { useLanguage } from '@/components/LanguageProvider';
+import type { AppLanguage } from '@/lib/i18n';
+import { cn } from '@/lib/utils';
 
 export function LanguageSwitcher({ className }: { className?: string }) {
-  const shouldReduceMotion = useReducedMotion();
-  const { lang, setLanguage, options, labels } = useLanguage();
+  const { lang, setLanguage, options, labels, t } = useLanguage();
 
   return (
-    <motion.div
-      whileHover={shouldReduceMotion ? undefined : { y: -1 }}
-      whileTap={shouldReduceMotion ? undefined : { scale: 0.99 }}
-      className={className}
+    <select
+      aria-label={t('common.language')}
+      value={lang}
+      onChange={(e) => setLanguage(e.target.value as AppLanguage)}
+      className={cn(
+        'h-11 max-w-full cursor-pointer rounded-md border border-input bg-background px-2 text-base text-foreground hover:bg-secondary',
+        className,
+      )}
     >
-      <Select
-        value={lang}
-        onValueChange={(value) => setLanguage(value as typeof lang)}
-      >
-        <SelectTrigger className="h-9 min-w-32 border-primary/25 bg-background/80 text-xs sm:text-sm">
-          <SelectValue placeholder="Language" />
-        </SelectTrigger>
-        <SelectContent>
-          {options.map((code) => (
-            <SelectItem key={code} value={code}>
-              {labels[code]}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </motion.div>
+      {options.map((code) => (
+        <option key={code} value={code} lang={code}>
+          {labels[code]}
+        </option>
+      ))}
+    </select>
   );
 }

@@ -1,24 +1,23 @@
-import type { Metadata } from 'next';
-import { Geist, Geist_Mono } from 'next/font/google';
+import type { Metadata, Viewport } from 'next';
+import { Anek_Latin } from 'next/font/google';
 import './globals.css';
 import { Analytics } from '@vercel/analytics/react';
-import { ConvexClientProvider } from './ConvexClientProvider';
 import { LanguageProvider } from '@/components/LanguageProvider';
 
-const geistSans = Geist({
-  variable: '--font-geist-sans',
+const anek = Anek_Latin({
+  variable: '--font-anek',
   subsets: ['latin'],
-});
-
-const geistMono = Geist_Mono({
-  variable: '--font-geist-mono',
-  subsets: ['latin'],
+  display: 'swap',
 });
 
 export const metadata: Metadata = {
-  title: 'Salus | Low-Bandwidth Telemedicine',
+  title: { default: 'Salus: see a doctor on a weak signal', template: '%s | Salus' },
   description:
-    'Clinical consultations that remain reliable in high-latency, low-bandwidth environments.',
+    'Talk to a doctor by video, and carry on by voice or text when the connection gets weaker.',
+};
+
+export const viewport: Viewport = {
+  themeColor: '#6f172e',
 };
 
 export default function RootLayout({
@@ -28,12 +27,8 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased`}
-      >
-        <ConvexClientProvider>
-          <LanguageProvider>{children}</LanguageProvider>
-        </ConvexClientProvider>
+      <body className={anek.variable}>
+        <LanguageProvider>{children}</LanguageProvider>
         <Analytics basePath="/monitor" />
       </body>
     </html>

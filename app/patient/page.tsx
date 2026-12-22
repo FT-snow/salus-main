@@ -1,637 +1,410 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { z } from 'zod';
-import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useMutation } from 'convex/react';
-import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Loader2, Phone } from 'lucide-react';
 import { api } from '@/convex/_generated/api';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { AppHeader } from '@/components/AppHeader';
+import { ChoiceGroup, FieldError } from '@/components/ChoiceGroup';
 import {
-  Form,
-  FormControl,
-  FormDescription,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from '@/components/ui/form';
-import { Label } from '@/components/ui/label';
-import { Progress } from '@/components/ui/progress';
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import { Separator } from '@/components/ui/separator';
-import { Textarea } from '@/components/ui/textarea';
-import { LanguageSwitcher } from '@/components/LanguageSwitcher';
+  ConnectionNotice,
+  useServerConnection,
+} from '@/components/ConnectionNotice';
 import { useLanguage } from '@/components/LanguageProvider';
-import { cn } from '@/lib/utils';
-import { LANGUAGE_LABELS } from '@/lib/i18n';
+import { UrgencyTag } from '@/components/UrgencyTag';
+import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
+import type { CopyKey } from '@/lib/copy';
+import type { AppLanguage } from '@/lib/i18n';
+import {
+  CATEGORIES,
+  categoryLabel,
+  generateSessionId,
+  languageLabel,
+  type Category,
+  type Urgency,
+} from '@/lib/triage';
 
-type FormValues = {
-  category: string;
-  urgency: 'routine' | 'urgent' | 'emergency';
-  language: string;
+type Answers = {
+  category: Category | '';
+  urgency: Urgency | '';
+  language: AppLanguage | '';
   symptoms: string;
   consent: boolean;
 };
 
-function generateSessionId(): string {
-  const arr = new Uint8Array(16);
-  crypto.getRandomValues(arr);
-  return Array.from(arr)
-    .map((b) => (b % 36).toString(36))
-    .join('');
+type Errors = Partial<Record<keyof Answers, CopyKey>>;
+
+const DRAFT_KEY = 'salus:triage-draft';
+const EMPTY: Answers = {
+  category: '',
+  urgency: '',
+  language: '',
+  symptoms: '',
+  consent: false,
+};
+const STEPS = ['qCategory', 'qUrgency', 'qDetails', 'qReview'] as const;
+
+function findErrors(step: number, answers: Answers): Errors {
+  if (step === 0 && !answers.category)
+    return { category: 'patient.error.category' };
+  if (step === 1 && !answers.urgency)
+    return { urgency: 'patient.error.urgency' };
+  if (step === 2 && !answers.symptoms.trim())
+    return { symptoms: 'patient.error.symptoms' };
+  if (step === 3 && !answers.consent)
+    return { consent: 'patient.error.consent' };
+  return {};
 }
 
 export default function PatientQuestionnairePage() {
   const router = useRouter();
-  const { t, lang } = useLanguage();
-  const [submitting, setSubmitting] = useState(false);
-  const [step, setStep] = useState(0);
-  const [direction, setDirection] = useState(1);
+  const { t, lang, labels, options } = useLanguage();
+  const { connected } = useServerConnection();
   const enqueue = useMutation(api.index.enqueueSession);
-  const shouldReduceMotion = useReducedMotion();
-  const initializedLanguageRef = useRef(false);
 
-  const schema = useMemo(
-    () =>
-      z.object({
-        category: z.string().min(1, t('patient.error.category')),
-        urgency: z.enum(['routine', 'urgent', 'emergency']),
-        language: z.string().min(1, t('patient.error.language')),
-        symptoms: z.string().min(1, t('patient.error.symptoms')),
-        consent: z
-          .boolean()
-          .refine((v) => v === true, t('patient.error.consent')),
-      }),
-    [t],
-  );
+  const [step, setStep] = useState(0);
+  const [answers, setAnswers] = useState<Answers>(EMPTY);
+  const [errors, setErrors] = useState<Errors>({});
+  const [submitting, setSubmitting] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [draftLoaded, setDraftLoaded] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const sessionIdRef = useRef<string | null>(null);
+  const movedRef = useRef(false);
 
-  const steps = [
-    {
-      title: t('patient.steps.basics.title'),
-      blurb: t('patient.steps.basics.blurb'),
-    },
-    {
-      title: t('patient.steps.details.title'),
-      blurb: t('patient.steps.details.blurb'),
-    },
-    {
-      title: t('patient.steps.confirm.title'),
-      blurb: t('patient.steps.confirm.blurb'),
-    },
-  ] as const;
+  const language = answers.language || lang;
+  const isLast = step === STEPS.length - 1;
 
-  const form = useForm<FormValues>({
-    resolver: zodResolver(schema),
-    defaultValues: {
-      category: '',
-      urgency: 'routine',
-      language: 'en',
-      symptoms: '',
-      consent: false,
-    },
-  });
+  // sessionStorage: a reload on a bad connection keeps the answers, closing
+  // the tab forgets them.
+  useEffect(() => {
+    try {
+      const draft = sessionStorage.getItem(DRAFT_KEY);
+      if (draft) setAnswers({ ...EMPTY, ...JSON.parse(draft), consent: false });
+    } catch {}
+    setDraftLoaded(true);
+  }, []);
 
   useEffect(() => {
-    if (initializedLanguageRef.current) return;
-    form.setValue('language', lang, {
-      shouldValidate: false,
-      shouldDirty: false,
-      shouldTouch: false,
-    });
-    initializedLanguageRef.current = true;
-  }, [form, lang]);
-
-  async function onSubmit(values: FormValues) {
-    setSubmitting(true);
+    if (!draftLoaded) return;
     try {
-      const sessionId = generateSessionId();
-      const { category, urgency, language, symptoms } = values;
+      sessionStorage.setItem(DRAFT_KEY, JSON.stringify(answers));
+    } catch {}
+  }, [answers, draftLoaded]);
+
+  useEffect(() => {
+    if (!movedRef.current) return;
+    headingRef.current?.focus();
+    window.scrollTo({ top: 0 });
+  }, [step]);
+
+  function update<K extends keyof Answers>(key: K, value: Answers[K]) {
+    setAnswers((current) => ({ ...current, [key]: value }));
+    setErrors({});
+    setFailed(false);
+  }
+
+  function goTo(next: number) {
+    movedRef.current = true;
+    setErrors({});
+    setFailed(false);
+    setStep(next);
+  }
+
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (submitting) return;
+
+    const found = findErrors(step, answers);
+    setErrors(found);
+    if (Object.keys(found).length > 0) {
+      formRef.current
+        ?.querySelector<HTMLElement>('input:not([type=hidden]), textarea')
+        ?.focus();
+      return;
+    }
+    if (!isLast) {
+      goTo(step + 1);
+      return;
+    }
+
+    setSubmitting(true);
+    setFailed(false);
+    // Reused on a retry, so a request that did arrive is not queued twice.
+    sessionIdRef.current ??= generateSessionId();
+    const sessionId = sessionIdRef.current;
+    try {
       await enqueue({
         sessionId,
-        triage: { category, urgency, language, symptoms },
+        triage: {
+          category: answers.category,
+          urgency: answers.urgency as Urgency,
+          language,
+          symptoms: answers.symptoms.trim(),
+        },
       });
+      try {
+        sessionStorage.removeItem(DRAFT_KEY);
+      } catch {}
       router.push(
         `/session/${sessionId}/waiting?role=patient&lang=${language}`,
       );
-    } finally {
+    } catch {
+      setFailed(true);
       setSubmitting(false);
     }
   }
 
-  const stepFields: Array<Array<keyof FormValues>> = [
-    ['category', 'urgency'],
-    ['language', 'symptoms'],
-    ['consent'],
+  const review = [
+    {
+      step: 0,
+      label: t('patient.labelCategory'),
+      value: categoryLabel(t, answers.category),
+    },
+    {
+      step: 1,
+      label: t('patient.labelUrgency'),
+      value: answers.urgency ? <UrgencyTag urgency={answers.urgency} /> : null,
+    },
+    { step: 2, label: t('patient.labelSymptoms'), value: answers.symptoms },
+    {
+      step: 2,
+      label: t('patient.labelLanguage'),
+      value: languageLabel(language),
+    },
   ];
 
-  async function next() {
-    const valid = await form.trigger(stepFields[step], { shouldFocus: true });
-    if (valid) {
-      setDirection(1);
-      setStep((s) => Math.min(s + 1, steps.length - 1));
-    }
-  }
-
-  function back() {
-    if (step === 0) {
-      history.back();
-      return;
-    }
-    setDirection(-1);
-    setStep((s) => Math.max(0, s - 1));
-  }
-
-  const progressValue = Math.round(((step + 1) / steps.length) * 100);
-
   return (
-    <main className="mx-auto grid min-h-dvh max-w-4xl place-items-center px-4 py-8 sm:py-10">
-      <motion.div
-        initial={shouldReduceMotion ? false : { opacity: 0, y: 14 }}
-        animate={shouldReduceMotion ? undefined : { opacity: 1, y: 0 }}
-        transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-        className="w-full"
-      >
-        <Card className="w-full border-primary/15 bg-card/96 shadow-lg">
-          <CardHeader>
-            <div className="flex items-start justify-between gap-3">
-              <CardTitle className="text-2xl">
-                {t('patient.getCareMinutes')}
-              </CardTitle>
-              <LanguageSwitcher />
+    <>
+      <AppHeader />
+      <ConnectionNotice />
+      <main id="main" className="mx-auto max-w-2xl px-4 pb-16 pt-8 sm:px-6">
+        <div className="mb-8">
+          <p className="mb-2 text-muted-foreground" aria-live="polite">
+            {t('patient.progress', { step: step + 1, total: STEPS.length })}
+          </p>
+          <div className="flex gap-1.5" aria-hidden>
+            {STEPS.map((name, i) => (
+              <span
+                key={name}
+                className={`h-2 flex-1 rounded-full ${i <= step ? 'bg-primary' : 'bg-accent'}`}
+              />
+            ))}
+          </div>
+        </div>
+
+        <form ref={formRef} onSubmit={onSubmit} noValidate>
+          <h1
+            ref={headingRef}
+            tabIndex={-1}
+            className="text-3xl font-semibold leading-tight outline-none sm:text-4xl"
+          >
+            {t(`patient.${STEPS[step]}`)}
+          </h1>
+
+          {step === 0 ? (
+            <div className="mt-3 grid gap-6">
+              <p className="text-lg text-muted-foreground">
+                {t('patient.categoryHint')}
+              </p>
+              <ChoiceGroup
+                name="category"
+                legend={t('patient.qCategory')}
+                hideLegend
+                value={answers.category}
+                onChange={(value) => update('category', value)}
+                error={errors.category && t(errors.category)}
+                choices={CATEGORIES.map((value) => ({
+                  value,
+                  label: t(`category.${value}`),
+                  hint: t(`patient.category.${value}`),
+                }))}
+              />
             </div>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {t('patient.answerQuickQuestions')}
-            </p>
-            <div className="mt-4">
-              <Progress value={progressValue} />
+          ) : null}
+
+          {step === 1 ? (
+            <div className="mt-3 grid gap-6">
+              <p className="text-lg text-muted-foreground">
+                {t('patient.urgencyHint')}
+              </p>
+              <ChoiceGroup
+                name="urgency"
+                legend={t('patient.qUrgency')}
+                hideLegend
+                value={answers.urgency}
+                onChange={(value) => update('urgency', value)}
+                error={errors.urgency && t(errors.urgency)}
+                choices={(['routine', 'urgent', 'emergency'] as const).map(
+                  (value) => ({
+                    value,
+                    label: t(`urgency.${value}`),
+                    hint: t(`patient.urgency.${value}`),
+                  }),
+                )}
+              />
+              <div role="alert">
+                {answers.urgency === 'emergency' ? (
+                  <div className="grid gap-4 rounded-md bg-emergency p-5 text-white">
+                    <p className="text-lg font-semibold">
+                      {t('patient.emergencyNote')}
+                    </p>
+                    <Link
+                      href="/emergency"
+                      className="inline-flex min-h-12 items-center gap-2 justify-self-start rounded-md bg-white px-5 font-semibold text-emergency focus-visible:outline-white hover:bg-emergency-soft"
+                    >
+                      <Phone className="size-5" aria-hidden />
+                      {t('patient.emergencyLink')}
+                    </Link>
+                  </div>
+                ) : null}
+              </div>
             </div>
-            <ol className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-              {steps.map((s, i) => {
-                const isDone = i < step;
-                const isActive = i === step;
-                return (
-                  <motion.li
-                    key={s.title}
-                    layout
-                    className="flex items-center gap-3 rounded-lg"
+          ) : null}
+
+          {step === 2 ? (
+            <div className="mt-6 grid gap-8">
+              <div className="grid gap-2">
+                <label htmlFor="symptoms" className="text-lg font-semibold">
+                  {t('patient.symptoms')}
+                </label>
+                <p id="symptoms-hint" className="text-muted-foreground">
+                  {t('patient.symptomsHint')}
+                </p>
+                <Textarea
+                  id="symptoms"
+                  rows={5}
+                  className="min-h-36 text-lg"
+                  value={answers.symptoms}
+                  onChange={(e) => update('symptoms', e.target.value)}
+                  aria-describedby="symptoms-hint symptoms-error"
+                  aria-invalid={errors.symptoms ? true : undefined}
+                />
+                {errors.symptoms ? (
+                  <FieldError id="symptoms-error">
+                    {t(errors.symptoms)}
+                  </FieldError>
+                ) : null}
+              </div>
+              <ChoiceGroup
+                name="language"
+                legend={t('patient.language')}
+                value={language}
+                onChange={(value) => update('language', value)}
+                className="grid-cols-2"
+                choices={options.map((code) => ({
+                  value: code,
+                  label: labels[code],
+                  lang: code,
+                }))}
+              />
+            </div>
+          ) : null}
+
+          {isLast ? (
+            <div className="mt-3 grid gap-6">
+              <p className="text-lg text-muted-foreground">
+                {t('patient.reviewHint')}
+              </p>
+              <dl className="grid gap-5 rounded-md bg-muted p-5">
+                {review.map((item) => (
+                  <div
+                    key={item.label}
+                    className="flex items-start justify-between gap-4"
                   >
-                    <motion.div
-                      animate={
-                        shouldReduceMotion
-                          ? undefined
-                          : {
-                              scale: isActive ? 1.04 : 1,
-                              opacity: isDone || isActive ? 1 : 0.74,
-                            }
-                      }
-                      transition={{ duration: 0.2 }}
-                      className={cn(
-                        'flex h-10 w-10 shrink-0 items-center justify-center rounded-full border text-sm font-semibold shadow-xs',
-                        isDone &&
-                          'border-transparent bg-primary text-primary-foreground shadow-sm',
-                        isActive &&
-                          'border-primary/60 bg-primary/12 text-foreground ring-1 ring-primary/25',
-                        !isDone &&
-                          !isActive &&
-                          'border-border/80 bg-background/70 text-muted-foreground',
-                      )}
-                    >
-                      {isDone ? <Check className="h-5 w-5" /> : i + 1}
-                    </motion.div>
-                    <div
-                      className={cn(
-                        'transition-colors',
-                        isActive ? 'text-foreground' : 'text-muted-foreground',
-                      )}
-                    >
-                      <div className="text-sm font-medium">{s.title}</div>
-                      <div className="text-xs">{s.blurb}</div>
+                    <div className="min-w-0">
+                      <dt className="text-sm text-muted-foreground">
+                        {item.label}
+                      </dt>
+                      <dd className="whitespace-pre-wrap text-lg font-semibold [overflow-wrap:anywhere]">
+                        {item.value}
+                      </dd>
                     </div>
-                  </motion.li>
-                );
-              })}
-            </ol>
-          </CardHeader>
-
-          <Separator />
-
-          <CardContent>
-            <Form {...form}>
-              <form
-                onSubmit={form.handleSubmit(onSubmit)}
-                onKeyDownCapture={(e) => {
-                  if (e.key === 'Enter' && step !== steps.length - 1) {
-                    e.preventDefault();
-                    void next();
-                  }
-                }}
-                className="space-y-7"
-              >
-                <div className="overflow-hidden">
-                  <AnimatePresence
-                    mode="wait"
-                    custom={direction}
-                    initial={false}
-                  >
-                    <motion.div
-                      key={step}
-                      custom={direction}
-                      initial={
-                        shouldReduceMotion
-                          ? { opacity: 0 }
-                          : {
-                              opacity: 0,
-                              x: direction > 0 ? 28 : -28,
-                            }
-                      }
-                      animate={{ opacity: 1, x: 0 }}
-                      exit={
-                        shouldReduceMotion
-                          ? { opacity: 0 }
-                          : {
-                              opacity: 0,
-                              x: direction > 0 ? -28 : 28,
-                            }
-                      }
-                      transition={{ duration: shouldReduceMotion ? 0.1 : 0.22 }}
-                      className="space-y-6"
-                    >
-                      {step === 0 && (
-                        <>
-                          <FormField
-                            control={form.control}
-                            name="category"
-                            render={({ field }) => (
-                              <FormItem>
-                                <FormLabel>{t('patient.category')}</FormLabel>
-                                <FormControl>
-                                  <RadioGroup
-                                    value={field.value}
-                                    onValueChange={field.onChange}
-                                    className="grid grid-cols-2 gap-3 md:grid-cols-4"
-                                  >
-                                    {[
-                                      {
-                                        value: 'general',
-                                        label: t('patient.category.general'),
-                                      },
-                                      {
-                                        value: 'dermatology',
-                                        label: t(
-                                          'patient.category.dermatology',
-                                        ),
-                                      },
-                                      {
-                                        value: 'respiratory',
-                                        label: t(
-                                          'patient.category.respiratory',
-                                        ),
-                                      },
-                                      {
-                                        value: 'mental_health',
-                                        label: t(
-                                          'patient.category.mental_health',
-                                        ),
-                                      },
-                                    ].map((opt) => {
-                                      const id = `category-${opt.value}`;
-                                      const selected =
-                                        field.value === opt.value;
-                                      return (
-                                        <motion.div
-                                          key={opt.value}
-                                          whileTap={
-                                            shouldReduceMotion
-                                              ? undefined
-                                              : { scale: 0.985 }
-                                          }
-                                          className="relative"
-                                        >
-                                          <RadioGroupItem
-                                            id={id}
-                                            value={opt.value}
-                                            className="sr-only"
-                                          />
-                                          <Label
-                                            htmlFor={id}
-                                            className={cn(
-                                              'flex cursor-pointer select-none items-center justify-center rounded-md border p-3 text-sm transition-colors',
-                                              selected
-                                                ? 'border-primary/60 bg-primary/12 ring-1 ring-primary/25 shadow-xs'
-                                                : 'border-border bg-background/80 hover:bg-muted/70',
-                                            )}
-                                          >
-                                            {opt.label}
-                                          </Label>
-                                        </motion.div>
-                                      );
-                                    })}
-                                  </RadioGroup>
-                                </FormControl>
-                                <FormMessage>
-                                  {form.formState.errors.category?.message
-                                    ? t(form.formState.errors.category.message)
-                                    : null}
-                                </FormMessage>
-                              </FormItem>
-                            )}
-                          />
-
-                          <FormField
-                            control={form.control}
-                            name="urgency"
-                            render={({ field }) => (
-                              <FormItem>
-                                <FormLabel>{t('patient.urgency')}</FormLabel>
-                                <FormControl>
-                                  <RadioGroup
-                                    value={field.value}
-                                    onValueChange={field.onChange}
-                                    className="grid grid-cols-3 gap-3"
-                                  >
-                                    {[
-                                      {
-                                        value: 'routine',
-                                        label: t('patient.urgency.routine'),
-                                      },
-                                      {
-                                        value: 'urgent',
-                                        label: t('patient.urgency.urgent'),
-                                      },
-                                      {
-                                        value: 'emergency',
-                                        label: t('patient.urgency.emergency'),
-                                      },
-                                    ].map((opt) => {
-                                      const id = `urgency-${opt.value}`;
-                                      const selected =
-                                        field.value === opt.value;
-                                      return (
-                                        <motion.div
-                                          key={opt.value}
-                                          whileTap={
-                                            shouldReduceMotion
-                                              ? undefined
-                                              : { scale: 0.985 }
-                                          }
-                                          className="relative"
-                                        >
-                                          <RadioGroupItem
-                                            id={id}
-                                            value={opt.value}
-                                            className="sr-only"
-                                          />
-                                          <Label
-                                            htmlFor={id}
-                                            className={cn(
-                                              'flex cursor-pointer select-none items-center justify-center rounded-md border p-3 text-sm transition-colors',
-                                              selected
-                                                ? 'border-primary/60 bg-primary/12 ring-1 ring-primary/25 shadow-xs'
-                                                : 'border-border bg-background/80 hover:bg-muted/70',
-                                            )}
-                                          >
-                                            {opt.label}
-                                          </Label>
-                                        </motion.div>
-                                      );
-                                    })}
-                                  </RadioGroup>
-                                </FormControl>
-                                <FormMessage>
-                                  {form.formState.errors.urgency?.message ??
-                                    null}
-                                </FormMessage>
-                              </FormItem>
-                            )}
-                          />
-                        </>
-                      )}
-
-                      {step === 1 && (
-                        <>
-                          <FormField
-                            control={form.control}
-                            name="language"
-                            render={({ field }) => (
-                              <FormItem>
-                                <FormLabel>{t('patient.language')}</FormLabel>
-                                <FormControl>
-                                  <RadioGroup
-                                    value={field.value}
-                                    onValueChange={field.onChange}
-                                    className="grid grid-cols-2 gap-3 md:grid-cols-4"
-                                  >
-                                    {[
-                                      {
-                                        value: 'en',
-                                        label: LANGUAGE_LABELS.en,
-                                      },
-                                      {
-                                        value: 'hi',
-                                        label: LANGUAGE_LABELS.hi,
-                                      },
-                                      {
-                                        value: 'es',
-                                        label: LANGUAGE_LABELS.es,
-                                      },
-                                      {
-                                        value: 'fr',
-                                        label: LANGUAGE_LABELS.fr,
-                                      },
-                                    ].map((opt) => {
-                                      const id = `language-${opt.value}`;
-                                      const selected =
-                                        field.value === opt.value;
-                                      return (
-                                        <motion.div
-                                          key={opt.value}
-                                          whileTap={
-                                            shouldReduceMotion
-                                              ? undefined
-                                              : { scale: 0.985 }
-                                          }
-                                          className="relative"
-                                        >
-                                          <RadioGroupItem
-                                            id={id}
-                                            value={opt.value}
-                                            className="sr-only"
-                                          />
-                                          <Label
-                                            htmlFor={id}
-                                            className={cn(
-                                              'flex cursor-pointer select-none items-center justify-center rounded-md border p-3 text-sm transition-colors',
-                                              selected
-                                                ? 'border-primary/60 bg-primary/12 ring-1 ring-primary/25 shadow-xs'
-                                                : 'border-border bg-background/80 hover:bg-muted/70',
-                                            )}
-                                          >
-                                            {opt.label}
-                                          </Label>
-                                        </motion.div>
-                                      );
-                                    })}
-                                  </RadioGroup>
-                                </FormControl>
-                                <FormMessage>
-                                  {form.formState.errors.language?.message
-                                    ? t(form.formState.errors.language.message)
-                                    : null}
-                                </FormMessage>
-                              </FormItem>
-                            )}
-                          />
-
-                          <FormField
-                            control={form.control}
-                            name="symptoms"
-                            render={({ field }) => (
-                              <FormItem>
-                                <FormLabel>
-                                  {t('patient.describeIssue')}
-                                </FormLabel>
-                                <FormControl>
-                                  <Textarea
-                                    placeholder={t('patient.briefDescription')}
-                                    className="min-h-28"
-                                    {...field}
-                                  />
-                                </FormControl>
-                                <FormDescription className="text-muted-foreground">
-                                  {t('patient.keepBrief')}
-                                </FormDescription>
-                                <FormMessage>
-                                  {form.formState.errors.symptoms?.message
-                                    ? t(form.formState.errors.symptoms.message)
-                                    : null}
-                                </FormMessage>
-                              </FormItem>
-                            )}
-                          />
-                        </>
-                      )}
-
-                      {step === 2 && (
-                        <>
-                          <div className="rounded-md border border-primary/20 bg-secondary/35 p-4">
-                            <div className="mb-3 text-sm font-medium">
-                              {t('patient.review')}
-                            </div>
-                            <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
-                              <div>
-                                <dt className="text-muted-foreground">
-                                  {t('summary.category')}
-                                </dt>
-                                <dd className="font-medium capitalize">
-                                  {form.getValues('category') || '-'}
-                                </dd>
-                              </div>
-                              <div>
-                                <dt className="text-muted-foreground">
-                                  {t('summary.urgency')}
-                                </dt>
-                                <dd className="font-medium capitalize">
-                                  {form.getValues('urgency') || '-'}
-                                </dd>
-                              </div>
-                              <div>
-                                <dt className="text-muted-foreground">
-                                  {t('summary.language')}
-                                </dt>
-                                <dd className="font-medium uppercase">
-                                  {LANGUAGE_LABELS[
-                                    (form.getValues('language') ||
-                                      'en') as keyof typeof LANGUAGE_LABELS
-                                  ] ||
-                                    form.getValues('language') ||
-                                    '-'}
-                                </dd>
-                              </div>
-                              <div className="col-span-2">
-                                <dt className="text-muted-foreground">
-                                  {t('patient.issue')}
-                                </dt>
-                                <dd className="whitespace-pre-wrap font-medium">
-                                  {form.getValues('symptoms') || '-'}
-                                </dd>
-                              </div>
-                            </dl>
-                          </div>
-
-                          <FormField
-                            control={form.control}
-                            name="consent"
-                            render={({ field }) => (
-                              <FormItem>
-                                <div className="flex items-center gap-3">
-                                  <input
-                                    id="consent"
-                                    type="checkbox"
-                                    className="h-4 w-4 rounded border-input accent-primary"
-                                    checked={field.value}
-                                    onChange={(e) =>
-                                      field.onChange(e.target.checked)
-                                    }
-                                  />
-                                  <Label
-                                    htmlFor="consent"
-                                    className="leading-tight"
-                                  >
-                                    {t('patient.consent')}
-                                  </Label>
-                                </div>
-                                <FormMessage>
-                                  {form.formState.errors.consent?.message
-                                    ? t(form.formState.errors.consent.message)
-                                    : null}
-                                </FormMessage>
-                              </FormItem>
-                            )}
-                          />
-                        </>
-                      )}
-                    </motion.div>
-                  </AnimatePresence>
-                </div>
-
-                <div className="flex flex-col-reverse items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={back}
-                    className="w-full sm:w-auto"
-                  >
-                    <ChevronLeft className="mr-1 h-4 w-4" /> {t('common.back')}
-                  </Button>
-                  {step < steps.length - 1 ? (
-                    <Button
+                    <button
                       type="button"
-                      onClick={() => void next()}
-                      className="w-full sm:w-auto"
-                    >
-                      {t('common.next')}{' '}
-                      <ChevronRight className="ml-1 h-4 w-4" />
-                    </Button>
-                  ) : (
-                    <Button
-                      type="submit"
+                      onClick={() => goTo(item.step)}
                       disabled={submitting}
-                      className="w-full sm:w-auto"
+                      aria-label={t('patient.changeItem', { item: item.label })}
+                      className="min-h-11 shrink-0 cursor-pointer rounded-md px-3 font-semibold text-primary underline underline-offset-4 hover:bg-accent"
                     >
-                      {submitting ? t('common.submitting') : t('common.submit')}
-                    </Button>
-                  )}
-                </div>
-              </form>
-            </Form>
-          </CardContent>
-        </Card>
-      </motion.div>
-    </main>
+                      {t('patient.change')}
+                    </button>
+                  </div>
+                ))}
+              </dl>
+              <div className="grid gap-2">
+                <label className="flex min-h-14 cursor-pointer items-center gap-4 rounded-md border border-input px-4 py-3 text-lg hover:bg-muted">
+                  <input
+                    type="checkbox"
+                    checked={answers.consent}
+                    onChange={(e) => update('consent', e.target.checked)}
+                    aria-invalid={errors.consent ? true : undefined}
+                    aria-describedby="consent-error"
+                    className="size-6 shrink-0 accent-primary"
+                  />
+                  {t('patient.consent')}
+                </label>
+                {errors.consent ? (
+                  <FieldError id="consent-error">
+                    {t(errors.consent)}
+                  </FieldError>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
+          <div role="status" className="mt-6">
+            {submitting && !connected ? (
+              <p className="rounded-md bg-urgent-soft p-4 text-urgent">
+                {t('patient.sendingOffline')}
+              </p>
+            ) : null}
+            {failed ? (
+              <p className="rounded-md bg-emergency-soft p-4 font-semibold text-destructive">
+                {t('patient.sendFailed')}
+              </p>
+            ) : null}
+          </div>
+
+          <div className="mt-8 flex gap-3">
+            {step === 0 ? (
+              <Button asChild variant="outline" size="lg">
+                <Link href="/">{t('common.back')}</Link>
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                size="lg"
+                disabled={submitting}
+                onClick={() => goTo(step - 1)}
+              >
+                {t('common.back')}
+              </Button>
+            )}
+            <Button
+              type="submit"
+              size="lg"
+              disabled={submitting}
+              className="flex-1"
+            >
+              {submitting ? (
+                <Loader2 className="size-5 animate-spin" aria-hidden />
+              ) : null}
+              {submitting
+                ? t('patient.sending')
+                : isLast
+                  ? t('patient.send')
+                  : t('common.next')}
+            </Button>
+          </div>
+          <p className="mt-4 text-muted-foreground">{t('patient.draftNote')}</p>
+        </form>
+      </main>
+    </>
   );
 }
