@@ -11,8 +11,7 @@ type Props = { sessionId: string; role: string };
 function Watcher({ sessionId, role }: Props) {
   const { t, lang } = useLanguage();
   const session = useQuery(api.index.getSession, { sessionId });
-  const opened =
-    session?.status === 'claimed' || session?.status === 'in_call';
+  const opened = session?.status === 'claimed' || session?.status === 'in_call';
 
   return (
     <div role="alert">

@@ -11,7 +11,10 @@ const anek = Anek_Latin({
 });
 
 export const metadata: Metadata = {
-  title: { default: 'Salus: see a doctor on a weak signal', template: '%s | Salus' },
+  title: {
+    default: 'Salus: see a doctor on a weak signal',
+    template: '%s | Salus',
+  },
   description:
     'Talk to a doctor by video, and carry on by voice or text when the connection gets weaker.',
 };

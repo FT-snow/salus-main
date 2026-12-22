@@ -26,8 +26,7 @@ export default function WaitingRoomPage() {
   const { connected } = useServerConnection();
 
   const visitHref = `/session/${sessionId}?role=${role}&lang=${lang}`;
-  const opened =
-    session?.status === 'claimed' || session?.status === 'in_call';
+  const opened = session?.status === 'claimed' || session?.status === 'in_call';
 
   useEffect(() => {
     if (opened) router.replace(visitHref);
@@ -155,6 +154,7 @@ export default function WaitingRoomPage() {
             <div className="mt-8 rounded-md bg-secondary p-5">
               <Button asChild variant="outline">
                 <Link
+                  prefetch={false}
                   href={`/chat?sessionId=${sessionId}&role=${role}&lang=${lang}`}
                 >
                   {t('waiting.openAiChat')}

@@ -128,8 +128,7 @@ export const hi: Record<CopyKey, string> = {
   'patient.emergencyLink': 'आपातकालीन नंबर देखें',
   'patient.qDetails': 'क्या हो रहा है?',
   'patient.symptoms': 'अपने शब्दों में बताएं',
-  'patient.symptomsHint':
-    'यह कब शुरू हुआ? आपने क्या देखा? कुछ शब्द काफ़ी हैं।',
+  'patient.symptomsHint': 'यह कब शुरू हुआ? आपने क्या देखा? कुछ शब्द काफ़ी हैं।',
   'patient.language': 'आप किस भाषा में बात करना चाहते हैं',
   'patient.qReview': 'जांचें और भेजें',
   'patient.reviewHint': 'डॉक्टर को यही दिखेगा।',
@@ -181,8 +180,7 @@ export const hi: Record<CopyKey, string> = {
     'डॉक्टरों को पहले आपातकाल, फिर जल्दी वाले और फिर सामान्य अनुरोध दिखते हैं।',
   'waiting.requestTitle': 'आपका अनुरोध',
   'waiting.readyTitle': 'इंतज़ार के दौरान',
-  'waiting.ready1':
-    'शांत जगह ढूंढें, जहां चेहरे पर रोशनी हो और नेटवर्क सबसे अच्छा हो।',
+  'waiting.ready1': 'शांत जगह ढूंढें, जहां चेहरे पर रोशनी हो और नेटवर्क सबसे अच्छा हो।',
   'waiting.ready2':
     'परामर्श शुरू होने पर ब्राउज़र कैमरा और माइक की अनुमति मांगेगा। अनुमति दें चुनें।',
   'waiting.ready3': 'अनुमति न दें या कैमरा न हो, तब भी आप लिख सकते हैं।',
@@ -200,8 +198,7 @@ export const hi: Record<CopyKey, string> = {
   'waiting.openNow': 'परामर्श खोलें',
   'waiting.loading': 'आपका परामर्श ढूंढा जा रहा है',
   'waiting.missingTitle': 'यह परामर्श नहीं मिला',
-  'waiting.missingBody':
-    'हो सकता है लिंक अधूरा हो। उसे जांचें या नया परामर्श शुरू करें।',
+  'waiting.missingBody': 'हो सकता है लिंक अधूरा हो। उसे जांचें या नया परामर्श शुरू करें।',
   'waiting.endedTitle': 'यह परामर्श समाप्त हो गया है',
   'waiting.endedBody': 'आप सारांश पढ़ सकते हैं या नया परामर्श शुरू कर सकते हैं।',
 
@@ -213,8 +210,7 @@ export const hi: Record<CopyKey, string> = {
   'chat.retry': 'फिर से जवाब दें',
   'chat.copy': 'जवाब कॉपी करें',
   'chat.empty': 'आप क्या जानना चाहते हैं?',
-  'chat.emptyBody':
-    'स्वास्थ्य का कोई सामान्य सवाल पूछें या इनमें से एक से शुरू करें।',
+  'chat.emptyBody': 'स्वास्थ्य का कोई सामान्य सवाल पूछें या इनमें से एक से शुरू करें।',
   'chat.placeholder': 'अपना सवाल लिखें',
   'chat.send': 'भेजें',
   'chat.stop': 'रोकें',
@@ -226,8 +222,7 @@ export const hi: Record<CopyKey, string> = {
   'chat.error':
     'सहायक अभी जवाब नहीं दे सकता। कतार में आपकी जगह पर कोई असर नहीं पड़ेगा।',
   'chat.doctorReady': 'एक डॉक्टर ने आपका अनुरोध खोल लिया है।',
-  'chat.suggestion.1':
-    'मुझे नए लक्षण हैं और समझ नहीं आ रहा कि आगे क्या करूं।',
+  'chat.suggestion.1': 'मुझे नए लक्षण हैं और समझ नहीं आ रहा कि आगे क्या करूं।',
   'chat.suggestion.2': 'किन चेतावनी संकेतों पर तुरंत इलाज लेना चाहिए?',
   'chat.suggestion.3': 'जांच की रिपोर्ट समझने में मेरी मदद करें।',
   'chat.suggestion.4': 'मुझे डॉक्टर को क्या बताना चाहिए?',
@@ -266,16 +261,13 @@ export const hi: Record<CopyKey, string> = {
   'session.state.error': 'कॉल शुरू नहीं हो सकी',
   'session.nameDoctor': 'डॉक्टर',
   'session.namePatient': 'मरीज़',
-  'session.waitingHint':
-    'आप अभी संदेश भेज सकते हैं। उनके आने पर वह यहां मिलेगा।',
+  'session.waitingHint': 'आप अभी संदेश भेज सकते हैं। उनके आने पर वह यहां मिलेगा।',
   'session.textingHint':
     '{name} कॉल पर नहीं हैं, पर उन्होंने आपको लिखा है। आप लिखकर जवाब दे सकते हैं।',
-  'session.weakHint':
-    'एक-दूसरे को सुन न पाएं तो तस्वीर बंद करें या टेक्स्ट पर जाएं।',
+  'session.weakHint': 'एक-दूसरे को सुन न पाएं तो तस्वीर बंद करें या टेक्स्ट पर जाएं।',
   'session.useSound': 'सिर्फ़ आवाज़',
   'session.useText': 'टेक्स्ट पर जाएं',
-  'session.textHint':
-    'आपका कैमरा और माइक बंद हैं। संदेश अब भी दोनों ओर पहुंचते हैं।',
+  'session.textHint': 'आपका कैमरा और माइक बंद हैं। संदेश अब भी दोनों ओर पहुंचते हैं।',
   'session.backToCall': 'कॉल पर लौटें',
   'session.err.permission':
     'ब्राउज़र ने कैमरा या माइक रोक रखा है। ब्राउज़र की सेटिंग में अनुमति दें, फिर कोशिश करें।',
@@ -299,8 +291,7 @@ export const hi: Record<CopyKey, string> = {
   'session.reconnect': 'फिर जोड़ें',
   'session.end': 'समाप्त करें',
   'session.endTitle': 'परामर्श समाप्त करें?',
-  'session.endBody':
-    'यह दोनों के लिए समाप्त हो जाएगा। संदेश और नोट्स सारांश में रहेंगे।',
+  'session.endBody': 'यह दोनों के लिए समाप्त हो जाएगा। संदेश और नोट्स सारांश में रहेंगे।',
   'session.endCancel': 'बात जारी रखें',
   'session.endedTitle': 'यह परामर्श समाप्त हो गया है',
   'session.endedBody': 'कैमरा और माइक बंद हैं।',
@@ -327,8 +318,7 @@ export const hi: Record<CopyKey, string> = {
   'tui.noRelay':
     'इसके लिए Salus टर्मिनल ऐप वाला कंप्यूटर चाहिए, जिसे आम तौर पर क्लिनिक का तकनीशियन लगाता है। वह न हो तो टेक्स्ट चुनें।',
   'tui.show': 'तकनीशियन के लिए कमांड दिखाएं',
-  'tui.warning':
-    'जिसके पास यह कमांड है, वह इस परामर्श में पढ़ और लिख सकता है।',
+  'tui.warning': 'जिसके पास यह कमांड है, वह इस परामर्श में पढ़ और लिख सकता है।',
 
   'doctor.portal': 'डॉक्टर होम',
   'doctor.signedInAs': '{name} के नाम से लॉग इन',
@@ -339,8 +329,7 @@ export const hi: Record<CopyKey, string> = {
   'doctor.queueLine': '{count} इंतज़ार में। हर समूह में पहला सबसे पहले आया।',
   'doctor.queueEmptyLine': 'कोई इंतज़ार में नहीं है।',
   'doctor.search': 'अनुरोध या परामर्श कोड खोजें',
-  'doctor.noQueue':
-    'कोई इंतज़ार में नहीं है। नए अनुरोध यहां अपने आप दिखेंगे।',
+  'doctor.noQueue': 'कोई इंतज़ार में नहीं है। नए अनुरोध यहां अपने आप दिखेंगे।',
   'doctor.noMatch': 'आपकी खोज से कोई अनुरोध नहीं मिला।',
   'doctor.clear': 'खोज और फ़िल्टर हटाएं',
   'doctor.filter': 'दिखाएं',
@@ -366,10 +355,8 @@ export const hi: Record<CopyKey, string> = {
   'doctor.creating': 'आपका खाता बन रहा है',
   'doctor.createAccount': 'खाता बनाएं',
   'doctor.toLogin': 'मेरा खाता पहले से है',
-  'doctor.error.loginFailed':
-    'लॉग इन नहीं हुआ। ईमेल, पासवर्ड और इंटरनेट जांचें।',
-  'doctor.error.signupFailed':
-    'खाता नहीं बना। अपनी जानकारी और इंटरनेट जांचें।',
+  'doctor.error.loginFailed': 'लॉग इन नहीं हुआ। ईमेल, पासवर्ड और इंटरनेट जांचें।',
+  'doctor.error.signupFailed': 'खाता नहीं बना। अपनी जानकारी और इंटरनेट जांचें।',
   'doctor.error.invalidCode': 'यह अधिकार कोड सही नहीं है',
 
   'error.title': 'इस पेज पर कुछ गड़बड़ हुई',

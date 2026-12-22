@@ -10,7 +10,10 @@ export default function NotFound() {
   return (
     <>
       <AppHeader />
-      <main id="main" className="mx-auto grid max-w-2xl gap-5 px-4 py-16 sm:px-6">
+      <main
+        id="main"
+        className="mx-auto grid max-w-2xl gap-5 px-4 py-16 sm:px-6"
+      >
         <h1 className="text-3xl font-semibold leading-tight">
           {t('error.notFoundTitle')}
         </h1>

@@ -145,8 +145,7 @@ export const en = {
     'There is no connection right now. Keep this page open and your request will be sent when it returns.',
   'patient.sendFailed':
     'Your request was not sent. Your answers are still here, so please try again.',
-  'patient.draftNote':
-    'Your answers stay on this device until you send them.',
+  'patient.draftNote': 'Your answers stay on this device until you send them.',
   'patient.error.category': 'Choose what it is about',
   'patient.error.urgency': 'Choose how soon you need help',
   'patient.error.symptoms': 'Write a few words about what is happening',
@@ -336,8 +335,7 @@ export const en = {
   'doctor.queueLine': '{count} waiting. The first in each group arrived first.',
   'doctor.queueEmptyLine': 'No one is waiting.',
   'doctor.search': 'Search the requests or visit codes',
-  'doctor.noQueue':
-    'No one is waiting. New requests appear here on their own.',
+  'doctor.noQueue': 'No one is waiting. New requests appear here on their own.',
   'doctor.noMatch': 'No request matches your search.',
   'doctor.clear': 'Clear search and filter',
   'doctor.filter': 'Show',

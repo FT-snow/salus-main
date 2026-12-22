@@ -47,6 +47,7 @@ function NavLink({ href, children }: { href: string; children: ReactNode }) {
   return (
     <Link
       href={href}
+      prefetch={false}
       className="inline-flex min-h-11 items-center rounded-md px-3 font-semibold leading-tight hover:bg-secondary"
     >
       {children}
@@ -80,6 +81,7 @@ function Hero() {
           type="radio"
           name="signal"
           id={`signal-${signal}`}
+          data-signal={signal}
           defaultChecked={signal === 'video'}
           aria-label={`${t('landing.signal')}: ${t(`landing.${signal}`)}`}
           className={styles.radio}
@@ -102,6 +104,7 @@ function Hero() {
             <StartLink className={cn(styles.action, 'max-sm:w-full')} />
             <Link
               href="/emergency"
+              prefetch={false}
               className="inline-flex min-h-12 items-center gap-2 text-lg font-semibold underline decoration-2 underline-offset-4 hover:decoration-4"
             >
               <Phone className="size-5" aria-hidden />
@@ -132,7 +135,9 @@ function Hero() {
             <div className={cn(styles.pane, styles.paneText, styles.chat)}>
               <ChatSample />
             </div>
-            <div className={cn(styles.pane, styles.paneTerminal, styles.terminal)}>
+            <div
+              className={cn(styles.pane, styles.paneTerminal, styles.terminal)}
+            >
               <pre role="img" aria-label={t('landing.asciiAlt')}>
                 {PORTRAIT}
               </pre>
@@ -155,7 +160,11 @@ function Hero() {
           </div>
           <div className={styles.switch}>
             {SIGNALS.map((signal, i) => (
-              <label key={signal} htmlFor={`signal-${signal}`}>
+              <label
+                key={signal}
+                htmlFor={`signal-${signal}`}
+                data-signal={signal}
+              >
                 <SignalBars strength={4 - i} />
                 {t(`landing.${signal}`)}
               </label>
@@ -182,7 +191,9 @@ function ChatSample() {
   return (
     <>
       <div className="max-w-[26rem] justify-self-end text-right">
-        <p className="text-base text-muted-foreground">{t('session.patient')}</p>
+        <p className="text-base text-muted-foreground">
+          {t('session.patient')}
+        </p>
         <p className="rounded-md bg-primary px-5 py-3.5 text-left text-xl leading-snug text-white sm:text-2xl">
           {t('landing.chatPatient')}
         </p>
@@ -214,7 +225,10 @@ function How() {
           <p className="max-w-[32rem] text-lg">{t('landing.how1Body')}</p>
           <ul
             data-ui
-            className={cn(styles.rise, 'mt-auto grid gap-2 pt-6 text-foreground')}
+            className={cn(
+              styles.rise,
+              'mt-auto grid gap-2 pt-6 text-foreground',
+            )}
           >
             {(['general', 'dermatology', 'respiratory'] as const).map(
               (category, i) => (
@@ -320,6 +334,7 @@ function Emergency() {
           <p className="text-xl leading-snug">{t('landing.emBody')}</p>
           <Link
             href="/emergency"
+            prefetch={false}
             className="mt-7 inline-flex min-h-14 items-center gap-3 rounded-md bg-white px-6 text-xl font-semibold leading-tight text-emergency hover:bg-emergency-soft focus-visible:outline-white"
           >
             <Phone className="size-5 shrink-0" aria-hidden />
@@ -333,12 +348,20 @@ function Emergency() {
 
 function StepDown() {
   const { t } = useLanguage();
-  const tones = ['bg-wine text-white', 'bg-rose', 'bg-blush', 'bg-night text-white'];
+  const tones = [
+    'bg-wine text-white',
+    'bg-rose',
+    'bg-blush',
+    'bg-night text-white',
+  ];
 
   return (
     <section className="bg-white py-16 lg:py-28">
       <div
-        className={cn(FRAME, 'grid gap-x-16 gap-y-4 pb-10 lg:grid-cols-2 lg:pb-16')}
+        className={cn(
+          FRAME,
+          'grid gap-x-16 gap-y-4 pb-10 lg:grid-cols-2 lg:pb-16',
+        )}
       >
         <h2 className={cn(HEADING, styles.rise)}>{t('landing.dropTitle')}</h2>
         <p className={cn(styles.rise, 'self-end text-xl leading-snug')}>
@@ -380,7 +403,9 @@ function StepDown() {
                   </span>
                 </th>
                 <td className="md:pr-6">{t(`${name}Need` as CopyKey)}</td>
-                <td className="md:pr-8 lg:pr-12">{t(`${name}How` as CopyKey)}</td>
+                <td className="md:pr-8 lg:pr-12">
+                  {t(`${name}How` as CopyKey)}
+                </td>
               </tr>
             );
           })}
@@ -430,9 +455,11 @@ function Close() {
   return (
     <section className="grid lg:grid-cols-[2fr_1fr]">
       <div className="bg-wine px-4 py-16 text-white sm:px-8 lg:px-12 lg:py-24">
-        <h2 className={cn(HEADING, styles.rise)}>{t('landing.closeTitle')}</h2>
-        <p className="mt-4 text-xl">{t('landing.closeBody')}</p>
-        <StartLink className="mt-8 bg-white text-wine transition-colors hover:bg-blush focus-visible:outline-white" />
+        <div className={styles.rise}>
+          <h2 className={HEADING}>{t('landing.closeTitle')}</h2>
+          <p className="mt-4 text-xl">{t('landing.closeBody')}</p>
+          <StartLink className="mt-8 bg-white text-wine transition-colors hover:bg-blush focus-visible:outline-white" />
+        </div>
       </div>
       <div className="bg-rose px-4 py-12 sm:px-8 lg:px-12 lg:py-24">
         <h2 className="text-3xl font-semibold leading-tight">
@@ -441,6 +468,7 @@ function Close() {
         <p className="mt-3 text-lg">{t('landing.doctorBody')}</p>
         <Link
           href="/doctor/login"
+          prefetch={false}
           className="mt-5 inline-flex min-h-11 items-center text-lg font-semibold underline decoration-2 underline-offset-4 hover:decoration-4"
         >
           {t('landing.doctorLink')}
@@ -460,7 +488,9 @@ function Footer() {
           'grid gap-x-16 gap-y-6 py-12 lg:grid-cols-2 lg:items-end',
         )}
       >
-        <p className="max-w-[36rem] text-xl leading-snug">{t('landing.name')}</p>
+        <p className="max-w-[36rem] text-xl leading-snug">
+          {t('landing.name')}
+        </p>
         <p className="text-base text-muted-foreground">
           {t('landing.credit')}{' '}
           <a

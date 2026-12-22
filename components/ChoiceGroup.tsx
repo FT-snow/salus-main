@@ -76,7 +76,10 @@ export function ChoiceGroup<T extends string>({
   );
 }
 
-export function FieldError({ id, children }: { id?: string; children: string }) {
+export function FieldError({
+  id,
+  children,
+}: { id?: string; children: string }) {
   return (
     <p id={id} role="alert" className="font-semibold text-destructive">
       {children}

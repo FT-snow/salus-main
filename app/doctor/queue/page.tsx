@@ -43,7 +43,12 @@ export default function DoctorQueuePage() {
   const claim = useMutation(api.index.claimSession);
 
   const counts = useMemo(() => {
-    const result = { all: queue?.length ?? 0, emergency: 0, urgent: 0, routine: 0 };
+    const result = {
+      all: queue?.length ?? 0,
+      emergency: 0,
+      urgent: 0,
+      routine: 0,
+    };
     for (const item of queue ?? []) result[item.triage.urgency] += 1;
     return result;
   }, [queue]);

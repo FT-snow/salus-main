@@ -1,6 +1,11 @@
 'use client';
 
-import { useState, type ComponentProps, type FormEvent, type ReactNode } from 'react';
+import {
+  useState,
+  type ComponentProps,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import Link from 'next/link';
 import { Loader2 } from 'lucide-react';
 import { AppHeader } from '@/components/AppHeader';
@@ -106,7 +111,7 @@ export function DoctorAuthForm({
             </Link>
           </Button>
           <Button asChild variant="link">
-            <Link href="/patient" className="min-h-11">
+            <Link href="/patient" prefetch={false} className="min-h-11">
               {t('doctor.patientLink')}
             </Link>
           </Button>

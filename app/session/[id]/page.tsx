@@ -1,6 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useMutation, useQuery } from 'convex/react';
@@ -47,7 +53,8 @@ export default function SessionPage() {
   const queryRole = searchParams.get('role');
   const roleFromQuery =
     queryRole === 'doctor' || queryRole === 'patient' ? queryRole : null;
-  const role: Role = roleFromQuery ?? (authSession?.user ? 'doctor' : 'patient');
+  const role: Role =
+    roleFromQuery ?? (authSession?.user ? 'doctor' : 'patient');
   const roleReady = roleFromQuery !== null || !authPending;
 
   const session = useQuery(api.index.getSession, { sessionId });
@@ -357,15 +364,17 @@ export default function SessionPage() {
         <div
           className={cn(
             'flex min-h-0 flex-1 flex-col gap-3 p-3 sm:p-4 lg:border-l',
-            textOnly &&
-              'lg:mx-auto lg:w-full lg:max-w-6xl lg:border-0',
+            textOnly && 'lg:mx-auto lg:w-full lg:max-w-6xl lg:border-0',
           )}
         >
           <div role="status" className="empty:hidden">
             {textOnly ? (
               <Notice>
                 <p>{t('session.textHint')}</p>
-                <Button variant="outline" onClick={() => void call.start(false)}>
+                <Button
+                  variant="outline"
+                  onClick={() => void call.start(false)}
+                >
                   {t('session.backToCall')}
                 </Button>
               </Notice>

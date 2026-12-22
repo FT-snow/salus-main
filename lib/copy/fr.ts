@@ -150,8 +150,7 @@ export const fr: Record<CopyKey, string> = {
     'Pas de connexion pour l’instant. Gardez cette page ouverte : votre demande partira à son retour.',
   'patient.sendFailed':
     'Votre demande n’est pas partie. Vos réponses sont toujours là, réessayez.',
-  'patient.draftNote':
-    'Vos réponses restent sur cet appareil jusqu’à l’envoi.',
+  'patient.draftNote': 'Vos réponses restent sur cet appareil jusqu’à l’envoi.',
   'patient.error.category': 'Choisissez un sujet',
   'patient.error.urgency': 'Choisissez un délai',
   'patient.error.symptoms': 'Écrivez quelques mots sur ce qui se passe',
@@ -189,7 +188,8 @@ export const fr: Record<CopyKey, string> = {
     'Trouvez un endroit calme, le visage éclairé, là où le signal est le meilleur.',
   'waiting.ready2':
     'Au début de la consultation, le navigateur demande la caméra et le micro. Choisissez Autoriser.',
-  'waiting.ready3': 'Si vous refusez ou n’avez pas de caméra, vous pourrez écrire.',
+  'waiting.ready3':
+    'Si vous refusez ou n’avez pas de caméra, vous pourrez écrire.',
   'waiting.openAiChat': 'Interroger l’assistant IA',
   'waiting.aiNote':
     'Informations générales de santé seulement. Ce n’est pas un médecin et il peut se tromper.',

@@ -34,7 +34,9 @@ export function VisitMessage({ title, body, busy, children }: Props) {
           {title}
         </h1>
         {body ? <p className="text-lg">{body}</p> : null}
-        {children ? <div className="flex flex-wrap gap-3">{children}</div> : null}
+        {children ? (
+          <div className="flex flex-wrap gap-3">{children}</div>
+        ) : null}
       </main>
     </>
   );

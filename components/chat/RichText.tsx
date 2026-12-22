@@ -11,7 +11,8 @@ function inline(text: string): ReactNode {
     if (/^(\*\*|__)[^]+\1$/.test(part)) {
       return <strong key={key}>{part.slice(2, -2)}</strong>;
     }
-    if (/^`[^]+`$/.test(part)) return <code key={key}>{part.slice(1, -1)}</code>;
+    if (/^`[^]+`$/.test(part))
+      return <code key={key}>{part.slice(1, -1)}</code>;
     const link = part.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
     if (link) {
       return (
