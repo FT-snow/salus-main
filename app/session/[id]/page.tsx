@@ -22,6 +22,8 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { TuiFallbackDialog } from '@/components/TuiFallbackDialog';
+import { LanguageSwitcher } from '@/components/LanguageSwitcher';
+import { useLanguage } from '@/components/LanguageProvider';
 import { PeerJsEngine } from '@/lib/call/PeerJsEngine';
 import { authClient } from '@/lib/auth-client';
 import { useQuery, useMutation } from 'convex/react';
@@ -29,7 +31,11 @@ import { api } from '@/convex/_generated/api';
 import { NotesPanel } from '@/components/NotesPanel';
 import { MicActivity } from '@/components/MicActivity';
 import { AnimatedContainer } from '@/components/animations/AnimatedContainer';
-import { StaggerContainer, StaggerItem, itemVariants } from '@/components/animations/StaggerContainer';
+import {
+  StaggerContainer,
+  StaggerItem,
+  itemVariants,
+} from '@/components/animations/StaggerContainer';
 import { MessageAnimation } from '@/components/animations/MessageAnimation';
 import {
   Mic,
@@ -43,8 +49,9 @@ import {
   Stethoscope,
   Send,
   RefreshCw,
-  Sparkles,
+  House,
 } from 'lucide-react';
+import { LANGUAGE_LABELS, LANGUAGE_NAMES_EN } from '@/lib/i18n';
 
 type Role = 'patient' | 'doctor';
 
@@ -52,6 +59,7 @@ export default function SessionPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { t, lang } = useLanguage();
   const sessionId = useMemo(
     () => (Array.isArray(params?.id) ? params.id[0] : params?.id) ?? '',
     [params],
@@ -85,9 +93,21 @@ export default function SessionPage() {
   const [muted, setMuted] = useState(false);
   const [videoOn, setVideoOn] = useState(false);
   const [videoBusy, setVideoBusy] = useState(false);
+  const [reconnectBusy, setReconnectBusy] = useState(false);
   const [showTui, setShowTui] = useState(false);
   const [hasRemote, setHasRemote] = useState(false);
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
+  const [localPlaybackBlocked, setLocalPlaybackBlocked] = useState(false);
+  const [remotePlaybackBlocked, setRemotePlaybackBlocked] = useState(false);
+
+  const remoteLanguageCode = useMemo(
+    () => (searchParams.get('lang') || 'en').toLowerCase(),
+    [searchParams],
+  );
+  const remoteLanguageName =
+    LANGUAGE_LABELS[remoteLanguageCode as keyof typeof LANGUAGE_LABELS] ||
+    LANGUAGE_NAMES_EN[remoteLanguageCode as keyof typeof LANGUAGE_NAMES_EN] ||
+    remoteLanguageCode.toUpperCase();
 
   const serverMessages = useQuery(
     api.index.listMessages,
@@ -95,34 +115,20 @@ export default function SessionPage() {
   );
   const sendServerMessage = useMutation(api.index.sendMessage);
   const setStatus = useMutation(api.index.setSessionStatus);
-  const sessionInfo = useQuery(
-    api.index.getSession,
-    sessionId ? { sessionId } : 'skip',
-  );
 
   const hasPatientMessages = useMemo(
     () => (serverMessages ?? []).some((m) => m.sender === 'patient'),
     [serverMessages],
   );
 
-  const doctorDisplayName = useMemo(() => {
-    const authName = authSession?.user?.name?.trim();
-    if (authName) {
-      return /^dr\.?\s/i.test(authName) ? authName : `Dr. ${authName}`;
-    }
-
-    const claimedName = sessionInfo?.claimedByDoctor?.trim();
-    if (claimedName) {
-      return /^dr\.?\s/i.test(claimedName)
-        ? claimedName
-        : `Dr. ${claimedName}`;
-    }
-
-    return 'Doctor';
-  }, [authSession?.user?.name, sessionInfo?.claimedByDoctor]);
-
+  const doctorDisplayName = 'dr anchal singh';
+  const patientDisplayName = 'Prakhar';
+  const displayLanguageName =
+    LANGUAGE_LABELS[lang as keyof typeof LANGUAGE_LABELS] ||
+    LANGUAGE_NAMES_EN[lang as keyof typeof LANGUAGE_NAMES_EN] ||
+    lang.toUpperCase();
   const remoteParticipantLabel =
-    role === 'doctor' ? 'Patient' : doctorDisplayName;
+    role === 'doctor' ? patientDisplayName : doctorDisplayName;
   const showChatOnlyOverlay =
     role === 'doctor' && hasPatientMessages && ready && !error && !hasRemote;
   const showConnectingOverlay = !error && !ready && !hasRemote;
@@ -135,19 +141,129 @@ export default function SessionPage() {
     !remoteStream &&
     !showRemoteCameraOffOverlay &&
     !showChatOnlyOverlay;
+  const showPlaybackBlockedOverlay =
+    localPlaybackBlocked || remotePlaybackBlocked;
   const roleBadgeText =
-    role === 'doctor' ? doctorDisplayName : `Patient - ${doctorDisplayName}`;
+    role === 'doctor' ? doctorDisplayName : patientDisplayName;
   const primaryControlButtonClass =
-    'h-[60px] rounded-xl px-8 text-lg font-semibold tracking-tight salus-neon-pulse-btn';
+    'rounded-lg px-6 text-base font-semibold tracking-tight salus-neon-pulse-btn salus-session-control-hover';
   const outlineControlButtonClass =
-    'h-[60px] rounded-xl border-primary/45 bg-background/80 px-8 text-lg font-semibold text-foreground salus-neon-outline-btn';
+    'rounded-lg border-primary/45 bg-background/80 px-6 text-base font-semibold text-foreground salus-neon-outline-btn salus-session-control-hover';
   const destructiveControlButtonClass =
-    'h-[60px] rounded-xl px-8 text-lg font-semibold tracking-tight salus-neon-danger-btn';
+    'rounded-lg px-6 text-base font-semibold tracking-tight salus-neon-danger-btn salus-session-control-hover';
 
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
+  const remoteStreamClearTimerRef = useRef<ReturnType<
+    typeof setTimeout
+  > | null>(null);
   const engineRef = useRef<PeerJsEngine | null>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
+
+  function clearRemoteStreamTimer() {
+    if (!remoteStreamClearTimerRef.current) return;
+    clearTimeout(remoteStreamClearTimerRef.current);
+    remoteStreamClearTimerRef.current = null;
+  }
+
+  function scheduleRemoteStreamClear() {
+    clearRemoteStreamTimer();
+    remoteStreamClearTimerRef.current = setTimeout(() => {
+      const currentRemote = remoteVideoRef.current
+        ?.srcObject as MediaStream | null;
+      const hasLiveTrack =
+        currentRemote
+          ?.getTracks()
+          .some((track) => track.readyState === 'live') ?? false;
+      if (hasLiveTrack) return;
+
+      setHasRemote(false);
+      setRemoteStream(null);
+      setRemotePlaybackBlocked(false);
+      const remoteVideo = remoteVideoRef.current;
+      if (remoteVideo) {
+        remoteVideo.srcObject = null;
+      }
+    }, 1200);
+  }
+
+  async function attachLocalPreview(local: MediaStream) {
+    const v = localVideoRef.current;
+    if (!v) return;
+    v.srcObject = null;
+    v.srcObject = local;
+    v.muted = true;
+    try {
+      await v.play();
+      setLocalPlaybackBlocked(false);
+    } catch (playError) {
+      setLocalPlaybackBlocked(true);
+      console.warn('Local video playback failed:', playError);
+    }
+  }
+
+  async function attachRemotePreview(remote: MediaStream) {
+    const v = remoteVideoRef.current;
+    if (!v) return;
+    if (v.srcObject !== remote) {
+      v.srcObject = null;
+      v.srcObject = remote;
+    }
+
+    try {
+      await v.play();
+      setRemotePlaybackBlocked(false);
+    } catch (playError) {
+      setRemotePlaybackBlocked(true);
+      console.warn('Remote video playback failed:', playError);
+    }
+  }
+
+  async function resumeMediaPlayback() {
+    const localEl = localVideoRef.current;
+    const remoteEl = remoteVideoRef.current;
+
+    if (localEl) {
+      try {
+        await localEl.play();
+        setLocalPlaybackBlocked(false);
+      } catch {}
+    }
+
+    if (remoteEl) {
+      try {
+        await remoteEl.play();
+        setRemotePlaybackBlocked(false);
+      } catch {}
+    }
+  }
+
+  async function reconnectCall() {
+    if (reconnectBusy) return;
+    setReconnectBusy(true);
+    setError(null);
+    setIsConnected(false);
+    setHasRemote(false);
+    setRemoteStream(null);
+    setLocalPlaybackBlocked(false);
+    setRemotePlaybackBlocked(false);
+    clearRemoteStreamTimer();
+
+    try {
+      if (!engineRef.current) throw new Error(t('session.callEngineNotReady'));
+      const local = await engineRef.current.reconnect(false);
+      await attachLocalPreview(local);
+      setVideoOn(
+        local.getVideoTracks().some((track) => track.readyState === 'live'),
+      );
+      pcRef.current = engineRef.current.getPeerConnection();
+      setReady(true);
+    } catch (e: any) {
+      setError(e?.message ?? t('session.reconnectFailed'));
+    } finally {
+      setReconnectBusy(false);
+    }
+  }
 
   useEffect(() => {
     if (!sessionId || !roleReady) return;
@@ -161,6 +277,7 @@ export default function SessionPage() {
         setError(null);
       },
       onRemoteStream: (remote) => {
+        clearRemoteStreamTimer();
         setRemoteStream(remote);
 
         const syncRemoteState = () => {
@@ -168,16 +285,16 @@ export default function SessionPage() {
             .getVideoTracks()
             .some((track) => track.readyState === 'live' && !track.muted);
           setHasRemote(hasLiveVideo);
+          if (hasLiveVideo) {
+            clearRemoteStreamTimer();
+          }
+
           if (!hasLiveVideo) {
             const hasAnyLiveTrack = remote
               .getTracks()
               .some((track) => track.readyState === 'live');
             if (!hasAnyLiveTrack) {
-              setRemoteStream(null);
-              const remoteVideo = remoteVideoRef.current;
-              if (remoteVideo) {
-                remoteVideo.srcObject = null;
-              }
+              scheduleRemoteStreamClear();
             }
           }
         };
@@ -188,21 +305,13 @@ export default function SessionPage() {
         for (const track of remote.getVideoTracks()) {
           track.onmute = syncRemoteState;
           track.onunmute = () => {
+            clearRemoteStreamTimer();
             setHasRemote(true);
             setError(null);
           };
         }
 
-        const v = remoteVideoRef.current;
-        if (v) {
-          if (v.srcObject !== remote) {
-            v.srcObject = null;
-            v.srcObject = remote;
-          }
-          void v.play().catch((playError) => {
-            console.warn('Remote video playback failed:', playError);
-          });
-        }
+        void attachRemotePreview(remote);
 
         syncRemoteState();
         setIsConnected(true);
@@ -222,11 +331,7 @@ export default function SessionPage() {
           setError(null);
           setIsConnected(false);
           setHasRemote(false);
-          setRemoteStream(null);
-          const remoteVideo = remoteVideoRef.current;
-          if (remoteVideo) {
-            remoteVideo.srcObject = null;
-          }
+          scheduleRemoteStreamClear();
           setReady(true);
           return;
         }
@@ -238,17 +343,11 @@ export default function SessionPage() {
     engine
       .start()
       .then(async (local) => {
-        const v = localVideoRef.current;
-        if (v) {
-          v.srcObject = null;
-          v.srcObject = local;
-          v.muted = true;
-          void v.play().catch((playError) => {
-            console.warn('Local video playback failed:', playError);
-          });
-        }
+        await attachLocalPreview(local);
 
-        setVideoOn(local.getVideoTracks().length > 0);
+        setVideoOn(
+          local.getVideoTracks().some((track) => track.readyState === 'live'),
+        );
         pcRef.current = engine.getPeerConnection();
         setReady(true);
         if (sessionId) {
@@ -257,13 +356,16 @@ export default function SessionPage() {
           } catch {}
         }
       })
-      .catch((e) => setError(e?.message ?? 'Failed to start'));
+      .catch((e) => setError(e?.message ?? t('session.failedStart')));
 
     return () => {
+      clearRemoteStreamTimer();
       engineRef.current?.close();
       pcRef.current = null;
       setHasRemote(false);
       setRemoteStream(null);
+      setLocalPlaybackBlocked(false);
+      setRemotePlaybackBlocked(false);
       if (remoteVideoRef.current) {
         remoteVideoRef.current.srcObject = null;
       }
@@ -285,11 +387,16 @@ export default function SessionPage() {
       const nextState = !videoOn;
       await engineRef.current?.toggleVideo(nextState);
       const stream = (localVideoRef.current?.srcObject as MediaStream) || null;
-      const trackCount = stream?.getVideoTracks().length ?? 0;
-      setVideoOn(trackCount > 0);
+      const hasLiveVideo =
+        stream?.getVideoTracks().some((track) => track.readyState === 'live') ??
+        false;
+      setVideoOn(hasLiveVideo);
+      if (nextState) {
+        void resumeMediaPlayback();
+      }
       setError(null);
     } catch {
-      setError('Could not switch camera. Please retry.');
+      setError(t('session.cameraRetry'));
     } finally {
       setVideoBusy(false);
     }
@@ -307,36 +414,44 @@ export default function SessionPage() {
 
   return (
     <TooltipProvider>
-      <main className="relative isolate flex h-dvh flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 salus-call-shell">
+      <main className="relative isolate flex h-dvh flex-col gap-3 overflow-hidden p-3 md:gap-3 md:p-4 salus-call-shell">
         <div className="pointer-events-none absolute inset-0 -z-10">
           <motion.div
             className="salus-call-orb salus-call-orb-one"
             animate={{ x: [0, 18, 0], y: [0, -16, 0] }}
-            transition={{ duration: 9, repeat: Number.POSITIVE_INFINITY, ease: 'easeInOut' }}
+            transition={{
+              duration: 9,
+              repeat: Number.POSITIVE_INFINITY,
+              ease: 'easeInOut',
+            }}
           />
           <motion.div
             className="salus-call-orb salus-call-orb-two"
             animate={{ x: [0, -24, 0], y: [0, 22, 0] }}
-            transition={{ duration: 11, repeat: Number.POSITIVE_INFINITY, ease: 'easeInOut' }}
+            transition={{
+              duration: 11,
+              repeat: Number.POSITIVE_INFINITY,
+              ease: 'easeInOut',
+            }}
           />
         </div>
         <AnimatedContainer animation="fadeInDown" duration={0.4}>
           <Card className="shrink-0 border-primary/35 bg-card/97 shadow-sm salus-glassmorphic salus-neon-panel">
-            <CardContent className="flex flex-wrap items-center justify-between gap-4 px-6 py-4">
+            <CardContent className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
               <div className="flex items-center gap-4">
                 <Badge
                   variant="outline"
-                  className="border-primary/45 bg-background/80 px-4 py-2 text-base font-semibold salus-role-badge"
+                  className="border-primary/45 bg-background/80 px-3 py-1.5 text-sm font-semibold salus-role-badge"
                 >
                   {role === 'doctor' ? (
                     <>
-                      <Stethoscope className="mr-2.5 size-5" />
-                      {roleBadgeText}
+                      <Stethoscope className="mr-2 size-4" />
+                      {roleBadgeText} • {displayLanguageName}
                     </>
                   ) : (
                     <>
-                      <UserCircle2 className="mr-2.5 size-5" />
-                      {roleBadgeText}
+                      <UserCircle2 className="mr-2 size-4" />
+                      {roleBadgeText} • {displayLanguageName}
                     </>
                   )}
                 </Badge>
@@ -354,7 +469,7 @@ export default function SessionPage() {
                         className="border border-primary/30 bg-secondary/75 px-3 py-1.5 text-sm"
                       >
                         <div className="size-2 bg-accent rounded-full animate-pulse mr-2" />
-                        Connecting...
+                        {t('common.connecting')}
                       </Badge>
                     </motion.div>
                   )}
@@ -371,7 +486,9 @@ export default function SessionPage() {
                         className="border border-primary/30 bg-secondary/75 px-3 py-1.5 text-sm"
                       >
                         <div className="size-2 bg-accent rounded-full mr-2" />
-                        Waiting for {remoteParticipantLabel}
+                        {t('session.waitingFor', {
+                          name: remoteParticipantLabel,
+                        })}
                       </Badge>
                     </motion.div>
                   )}
@@ -388,7 +505,7 @@ export default function SessionPage() {
                         className="px-3 py-1.5 text-sm font-semibold salus-shimmer"
                       >
                         <div className="size-2 bg-primary-foreground rounded-full mr-2" />
-                        Connected
+                        {t('common.connected')}
                       </Badge>
                     </motion.div>
                   )}
@@ -400,67 +517,103 @@ export default function SessionPage() {
                       exit={{ opacity: 0, x: -10 }}
                       transition={{ duration: 0.2 }}
                     >
-                      <Badge variant="destructive" className="px-3 py-1.5 text-sm">
+                      <Badge
+                        variant="destructive"
+                        className="px-3 py-1.5 text-sm"
+                      >
                         {error}
                       </Badge>
                     </motion.div>
                   )}
                 </AnimatePresence>
               </div>
-              <div className="hidden md:flex items-center gap-1.5 rounded-full border border-primary/20 bg-primary/10 px-2.5 py-1 text-[11px] font-medium text-primary/80">
-                <Sparkles className="size-3" />
-                Enhanced
-              </div>
               <MicActivity
-                className="min-w-[11rem]"
-                stream={(localVideoRef.current?.srcObject as MediaStream) || null}
+                className="min-w-[9rem]"
+                stream={
+                  (localVideoRef.current?.srcObject as MediaStream) || null
+                }
               />
             </CardContent>
           </Card>
         </AnimatedContainer>
 
-        <div className="flex-1 grid grid-cols-1 xl:grid-cols-5 gap-4 min-h-0">
-          <AnimatedContainer animation="fadeInUp" delay={0.1} className="xl:col-span-3 flex flex-col gap-4 min-h-0">
+        <div className="flex-1 grid min-h-0 grid-cols-1 gap-3 xl:grid-cols-5">
+          <AnimatedContainer
+            animation="fadeInUp"
+            delay={0.1}
+            className="xl:col-span-3 flex min-h-0 flex-col gap-3"
+          >
             <Card className="flex-1 flex flex-col min-h-0 border-primary/25 salus-glassmorphic salus-neon-panel shadow-lg">
-              <CardHeader className="shrink-0 pb-4">
-                <CardTitle className="flex items-center gap-3 text-2xl font-semibold">
-                  <Video className="size-6" />
-                  Video Conference
-                </CardTitle>
-                <CardDescription className="text-base text-muted-foreground/90">
+              <CardHeader className="shrink-0 pb-3">
+                <div className="flex items-start justify-between gap-3">
+                  <CardTitle className="flex items-center gap-2.5 text-xl font-semibold">
+                    <Video className="size-5" />
+                    {t('session.videoConference')}
+                  </CardTitle>
+                  <LanguageSwitcher />
+                </div>
+                <CardDescription className="text-sm text-muted-foreground/90">
                   {isConnected
-                    ? 'Live session in progress'
+                    ? t('session.liveProgress')
                     : !error && !ready
-                      ? 'Establishing connection...'
-                      : 'Waiting for participant'}
+                      ? t('session.establishing')
+                      : t('session.waitingParticipant')}
                 </CardDescription>
               </CardHeader>
-              <CardContent className="flex-1 min-h-0 p-4">
+              <CardContent className="flex-1 min-h-0 p-3">
                 <StaggerContainer
                   staggerDelay={0.15}
                   initialDelay={0.2}
-                  className="grid h-full grid-cols-1 gap-4 lg:grid-cols-2"
+                  className="grid h-full grid-cols-1 gap-3 lg:grid-cols-2"
                 >
-                  <StaggerItem variants={itemVariants} className="flex flex-col min-h-0">
-                    <div className="flex items-center justify-between mb-2">
-                      <h3 className="text-base font-semibold tracking-tight">
+                  <StaggerItem
+                    variants={itemVariants}
+                    className="flex flex-col min-h-0"
+                  >
+                    <div className="mb-2 flex items-center justify-between">
+                      <h3 className="text-sm font-semibold tracking-tight">
                         {remoteParticipantLabel}
                       </h3>
-                      <Badge variant="outline" className="text-sm px-3 py-1.5">
+                      <Badge variant="outline" className="px-2.5 py-1 text-xs">
                         {!error && !ready
-                          ? 'Connecting'
+                          ? t('common.connecting')
                           : isConnected
-                            ? 'Connected'
-                            : 'Waiting'}
+                            ? t('common.connected')
+                            : t('common.waiting')}
                       </Badge>
                     </div>
-                    <div className="relative flex-1 min-h-0 overflow-hidden rounded-2xl border border-primary/30 bg-muted/65 salus-video-gradient salus-video-frame shadow-md">
+                    <div className="relative flex-1 min-h-0 overflow-hidden rounded-xl border border-primary/30 bg-muted/65 salus-video-gradient salus-video-frame shadow-md">
                       <video
                         ref={remoteVideoRef}
                         className="h-full w-full object-cover"
                         playsInline
                         autoPlay
                       />
+
+                      {remotePlaybackBlocked && (
+                        <motion.div
+                          initial={{ opacity: 0 }}
+                          animate={{ opacity: 1 }}
+                          className="absolute inset-0 z-20 flex items-center justify-center bg-background/86 backdrop-blur-md"
+                        >
+                          <div className="text-center text-muted-foreground">
+                            <p className="text-sm font-medium">
+                              {t('session.videoPaused')}
+                            </p>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="mt-3 salus-session-control-hover"
+                              onClick={() => {
+                                void resumeMediaPlayback();
+                              }}
+                            >
+                              {t('session.resumeVideo')}
+                            </Button>
+                          </div>
+                        </motion.div>
+                      )}
 
                       {showChatOnlyOverlay && (
                         <motion.div
@@ -469,12 +622,14 @@ export default function SessionPage() {
                           className="absolute inset-0 z-10 flex items-center justify-center bg-background/88 backdrop-blur-md"
                         >
                           <div className="text-center text-muted-foreground">
-                            <UserCircle2 className="mx-auto mb-3 size-16" />
-                            <p className="text-base font-medium">
-                              Patient connected via text chat
+                            <UserCircle2 className="mx-auto mb-2.5 size-14" />
+                            <p className="text-sm font-medium">
+                              {t('session.connectedViaChat', {
+                                name: patientDisplayName,
+                              })}
                             </p>
-                            <p className="mt-1 text-sm opacity-80">
-                              Video unavailable in TUI mode
+                            <p className="mt-1 text-xs opacity-80">
+                              {t('session.videoUnavailable')}
                             </p>
                           </div>
                         </motion.div>
@@ -494,9 +649,11 @@ export default function SessionPage() {
                                 repeat: Number.POSITIVE_INFINITY,
                                 ease: 'linear',
                               }}
-                              className="mx-auto mb-3 size-14 rounded-full border-4 border-muted-foreground/45 border-t-primary"
+                              className="mx-auto mb-2.5 size-12 rounded-full border-4 border-muted-foreground/45 border-t-primary"
                             />
-                            <p className="text-base font-medium">Connecting...</p>
+                            <p className="text-sm font-medium">
+                              {t('common.connecting')}
+                            </p>
                           </div>
                         </motion.div>
                       )}
@@ -510,12 +667,17 @@ export default function SessionPage() {
                           <div className="text-center text-muted-foreground">
                             <motion.div
                               animate={{ scale: [1, 1.07, 1] }}
-                              transition={{ duration: 1.8, repeat: Number.POSITIVE_INFINITY }}
+                              transition={{
+                                duration: 1.8,
+                                repeat: Number.POSITIVE_INFINITY,
+                              }}
                             >
-                              <UserCircle2 className="mx-auto mb-3 size-16" />
+                              <UserCircle2 className="mx-auto mb-2.5 size-14" />
                             </motion.div>
-                            <p className="text-base font-medium">
-                              Waiting for {remoteParticipantLabel}
+                            <p className="text-sm font-medium">
+                              {t('session.waitingFor', {
+                                name: remoteParticipantLabel,
+                              })}
                             </p>
                           </div>
                         </motion.div>
@@ -528,9 +690,11 @@ export default function SessionPage() {
                           className="absolute inset-0 z-10 flex items-center justify-center bg-background/86 backdrop-blur-md"
                         >
                           <div className="text-center text-muted-foreground">
-                            <VideoOff className="mx-auto mb-3 size-16" />
-                            <p className="text-base font-medium">
-                              {remoteParticipantLabel} camera is off
+                            <VideoOff className="mx-auto mb-2.5 size-14" />
+                            <p className="text-sm font-medium">
+                              {t('session.cameraIsOff', {
+                                name: remoteParticipantLabel,
+                              })}
                             </p>
                           </div>
                         </motion.div>
@@ -538,14 +702,21 @@ export default function SessionPage() {
                     </div>
                   </StaggerItem>
 
-                  <StaggerItem variants={itemVariants} className="flex flex-col min-h-0">
-                    <div className="flex items-center justify-between mb-2">
-                      <h3 className="text-base font-semibold tracking-tight">You</h3>
-                      <Badge variant="outline" className="px-3 py-1.5 text-sm">
-                        {videoOn ? 'Camera On' : 'Camera Off'}
+                  <StaggerItem
+                    variants={itemVariants}
+                    className="flex flex-col min-h-0"
+                  >
+                    <div className="mb-2 flex items-center justify-between">
+                      <h3 className="text-sm font-semibold tracking-tight">
+                        {t('session.you')}
+                      </h3>
+                      <Badge variant="outline" className="px-2.5 py-1 text-xs">
+                        {videoOn
+                          ? t('session.cameraOn')
+                          : t('session.cameraOff')}
                       </Badge>
                     </div>
-                    <div className="relative flex-1 min-h-0 overflow-hidden rounded-2xl border border-primary/30 bg-muted/65 salus-video-gradient salus-video-frame shadow-md">
+                    <div className="relative flex-1 min-h-0 overflow-hidden rounded-xl border border-primary/30 bg-muted/65 salus-video-gradient salus-video-frame shadow-md">
                       <video
                         ref={localVideoRef}
                         className="h-full w-full scale-x-[-1] object-cover"
@@ -556,37 +727,80 @@ export default function SessionPage() {
 
                       <AnimatePresence>
                         {!videoOn && (
-                          <motion.div 
+                          <motion.div
                             initial={{ opacity: 0 }}
                             animate={{ opacity: 1 }}
                             exit={{ opacity: 0 }}
                             className="absolute inset-0 z-10 flex items-center justify-center bg-background/88 backdrop-blur-md"
                           >
                             <div className="text-center text-muted-foreground">
-                              <VideoOff className="mx-auto mb-3 size-16" />
-                              <p className="text-base font-medium">Camera Off</p>
+                              <VideoOff className="mx-auto mb-2.5 size-14" />
+                              <p className="text-sm font-medium">
+                                {t('session.cameraOff')}
+                              </p>
                             </div>
                           </motion.div>
                         )}
                       </AnimatePresence>
+
+                      {localPlaybackBlocked && (
+                        <motion.div
+                          initial={{ opacity: 0 }}
+                          animate={{ opacity: 1 }}
+                          className="absolute inset-0 z-20 flex items-center justify-center bg-background/86 backdrop-blur-md"
+                        >
+                          <div className="text-center text-muted-foreground">
+                            <p className="text-sm font-medium">
+                              {t('session.previewPaused')}
+                            </p>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="mt-3 salus-session-control-hover"
+                              onClick={() => {
+                                void resumeMediaPlayback();
+                              }}
+                            >
+                              {t('session.resumePreview')}
+                            </Button>
+                          </div>
+                        </motion.div>
+                      )}
                     </div>
                   </StaggerItem>
                 </StaggerContainer>
               </CardContent>
             </Card>
 
+            <AnimatePresence>
+              {showPlaybackBlockedOverlay && (
+                <motion.div
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  className="rounded-lg border border-primary/30 bg-card/85 px-4 py-2 text-sm text-muted-foreground"
+                >
+                  {t('session.browserPaused')}
+                </motion.div>
+              )}
+            </AnimatePresence>
+
             <AnimatedContainer animation="fadeInUp" delay={0.3}>
               <Card className="shrink-0 border-primary/25 salus-glassmorphic salus-neon-panel shadow-md">
-                <CardContent className="p-4">
+                <CardContent className="p-3">
                   <StaggerContainer
                     staggerDelay={0.05}
                     initialDelay={0.35}
-                    className="flex flex-wrap items-center justify-center gap-3"
+                    className="flex flex-wrap items-center justify-center gap-2.5"
                   >
                     <StaggerItem variants={itemVariants}>
                       <Tooltip>
                         <TooltipTrigger asChild>
-                          <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}>
+                          <motion.div
+                            whileHover={{ scale: 1.03 }}
+                            whileTap={{ scale: 0.97 }}
+                          >
                             <Button
                               onClick={toggleMute}
                               variant={muted ? 'destructive' : 'default'}
@@ -594,16 +808,18 @@ export default function SessionPage() {
                               className={primaryControlButtonClass}
                             >
                               {muted ? (
-                                <MicOff className="mr-2.5 size-6" />
+                                <MicOff className="mr-2 size-5" />
                               ) : (
-                                <Mic className="mr-2.5 size-6" />
+                                <Mic className="mr-2 size-5" />
                               )}
-                              {muted ? 'Unmute' : 'Mute'}
+                              {muted ? t('session.unmute') : t('session.mute')}
                             </Button>
                           </motion.div>
                         </TooltipTrigger>
                         <TooltipContent>
-                          {muted ? 'Unmute microphone' : 'Mute microphone'}
+                          {muted
+                            ? t('session.unmuteMicrophone')
+                            : t('session.muteMicrophone')}
                         </TooltipContent>
                       </Tooltip>
                     </StaggerItem>
@@ -611,7 +827,10 @@ export default function SessionPage() {
                     <StaggerItem variants={itemVariants}>
                       <Tooltip>
                         <TooltipTrigger asChild>
-                          <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}>
+                          <motion.div
+                            whileHover={{ scale: 1.03 }}
+                            whileTap={{ scale: 0.97 }}
+                          >
                             <Button
                               onClick={toggleVideo}
                               variant={videoOn ? 'default' : 'secondary'}
@@ -620,86 +839,133 @@ export default function SessionPage() {
                               disabled={videoBusy}
                             >
                               {videoOn ? (
-                                <Video className="mr-2.5 size-6" />
+                                <Video className="mr-2 size-5" />
                               ) : (
-                                <VideoOff className="mr-2.5 size-6" />
+                                <VideoOff className="mr-2 size-5" />
                               )}
-                              {videoBusy ? 'Switching...' : 'Camera'}
+                              {videoBusy
+                                ? t('session.switching')
+                                : t('session.camera')}
                             </Button>
                           </motion.div>
                         </TooltipTrigger>
                         <TooltipContent>
-                          {videoOn ? 'Turn off camera' : 'Turn on camera'}
+                          {videoOn
+                            ? t('session.turnOffCamera')
+                            : t('session.turnOnCamera')}
                         </TooltipContent>
                       </Tooltip>
                     </StaggerItem>
 
-                    <Separator orientation="vertical" className="hidden h-9 lg:block" />
+                    <Separator
+                      orientation="vertical"
+                      className="hidden h-8 lg:block"
+                    />
 
                     <StaggerItem variants={itemVariants}>
                       <Tooltip>
                         <TooltipTrigger asChild>
-                          <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}>
+                          <motion.div
+                            whileHover={{ scale: 1.03 }}
+                            whileTap={{ scale: 0.97 }}
+                          >
                             <Button
                               variant="outline"
                               onClick={() => setShowTui(true)}
                               size="xl"
                               className={outlineControlButtonClass}
                             >
-                              <Terminal className="mr-2.5 size-6" />
-                              TUI
+                              <Terminal className="mr-2 size-5" />
+                              {t('session.tui')}
                             </Button>
                           </motion.div>
                         </TooltipTrigger>
                         <TooltipContent>
-                          Switch to text-based interface
+                          {t('session.switchText')}
                         </TooltipContent>
                       </Tooltip>
                     </StaggerItem>
 
                     <StaggerItem variants={itemVariants}>
-                      <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}>
+                      <motion.div
+                        whileHover={{ scale: 1.03 }}
+                        whileTap={{ scale: 0.97 }}
+                      >
                         <Button
-                          onClick={() => router.refresh()}
+                          onClick={reconnectCall}
                           variant="outline"
                           size="xl"
                           className={outlineControlButtonClass}
+                          disabled={reconnectBusy}
                         >
-                          <RefreshCw className="mr-2.5 size-6" />
-                          Reconnect
+                          <RefreshCw className="mr-2 size-5" />
+                          {reconnectBusy
+                            ? t('session.reconnecting')
+                            : t('session.reconnect')}
                         </Button>
                       </motion.div>
                     </StaggerItem>
 
-                    <Separator orientation="vertical" className="hidden h-9 lg:block" />
+                    <StaggerItem variants={itemVariants}>
+                      <motion.div
+                        whileHover={{ scale: 1.03 }}
+                        whileTap={{ scale: 0.97 }}
+                      >
+                        <Button
+                          onClick={() => router.push('/')}
+                          variant="outline"
+                          size="xl"
+                          className={outlineControlButtonClass}
+                        >
+                          <House className="mr-2 size-5" />
+                          {t('common.home')}
+                        </Button>
+                      </motion.div>
+                    </StaggerItem>
+
+                    <Separator
+                      orientation="vertical"
+                      className="hidden h-8 lg:block"
+                    />
 
                     <StaggerItem variants={itemVariants}>
                       <Tooltip>
                         <TooltipTrigger asChild>
-                          <motion.div 
-                            whileHover={{ scale: 1.08 }} 
-                            whileTap={{ scale: 0.95 }}
-                            transition={{ type: 'spring', stiffness: 400, damping: 17 }}
+                          <motion.div
+                            whileHover={{ scale: 1.03 }}
+                            whileTap={{ scale: 0.97 }}
+                            transition={{
+                              type: 'spring',
+                              stiffness: 400,
+                              damping: 17,
+                            }}
                           >
                             <Button
                               onClick={async () => {
                                 if (sessionId) {
                                   try {
-                                    await setStatus({ sessionId, status: 'ended' });
+                                    await setStatus({
+                                      sessionId,
+                                      status: 'ended',
+                                    });
                                   } catch {}
                                 }
-                                router.push(`/session/${sessionId}/summary`);
+                                router.push(
+                                  `/session/${sessionId}/summary?lang=${lang}`,
+                                );
                               }}
                               variant="destructive"
                               size="xl"
                               className={destructiveControlButtonClass}
                             >
-                              <PhoneOff className="mr-2.5 size-6" />
-                              End Call
+                              <PhoneOff className="mr-2 size-5" />
+                              {t('session.endCall')}
                             </Button>
                           </motion.div>
                         </TooltipTrigger>
-                        <TooltipContent>End the consultation</TooltipContent>
+                        <TooltipContent>
+                          {t('session.consultation')}
+                        </TooltipContent>
                       </Tooltip>
                     </StaggerItem>
                   </StaggerContainer>
@@ -708,37 +974,58 @@ export default function SessionPage() {
             </AnimatedContainer>
           </AnimatedContainer>
 
-          <AnimatedContainer animation="slideInRight" delay={0.2} className="xl:col-span-2 flex flex-col gap-4 min-h-0">
-            <Card className="flex-1 flex flex-col min-h-0 border-primary/30 salus-glassmorphic salus-neon-panel shadow-lg min-h-[26rem]">
-              <CardHeader className="shrink-0 pb-4">
-                <CardTitle className="flex items-center gap-3 text-2xl font-semibold">
-                  <MessageSquare className="size-6" />
-                  Session Chat
+          <AnimatedContainer
+            animation="slideInRight"
+            delay={0.2}
+            className="xl:col-span-2 flex flex-col gap-3 min-h-0"
+          >
+            <Card className="flex-1 flex flex-col min-h-0 border-primary/35 bg-card/95 salus-neon-panel shadow-lg min-h-[26rem]">
+              <CardHeader className="shrink-0 pb-3">
+                <CardTitle className="flex items-center gap-2.5 text-xl font-semibold">
+                  <MessageSquare className="size-5" />
+                  {t('session.chat')}
                 </CardTitle>
-                <CardDescription className="text-base text-muted-foreground/90">
-                  Live messages with your care partner
+                <CardDescription className="text-sm text-muted-foreground/90">
+                  {t('session.liveMessages')}
                 </CardDescription>
               </CardHeader>
-              <CardContent className="flex-1 flex flex-col gap-3 min-h-0">
+              <CardContent className="flex-1 flex min-h-0 flex-col gap-2.5">
                 <ScrollArea className="flex-1 min-h-0 pr-3">
-                  <div className="space-y-3">
+                  <div className="space-y-2.5">
                     {(serverMessages ?? []).map((m) => (
-                      <MessageAnimation key={m._id} id={m._id} isOwn={m.sender === role}>
+                      <MessageAnimation
+                        key={m._id}
+                        id={m._id}
+                        isOwn={m.sender === role}
+                      >
                         <div
                           className={`flex ${m.sender === role ? 'justify-end' : 'justify-start'}`}
                         >
-                           <motion.div
-                             whileHover={{ scale: 1.02 }}
-                            className={`max-w-[88%] rounded-xl px-4 py-3 shadow-sm ${
-                               m.sender === role
-                                 ? 'bg-primary text-primary-foreground salus-mesh-gradient'
-                                 : 'bg-secondary/70 text-foreground backdrop-blur-sm'
+                          <motion.div
+                            whileHover={{ scale: 1.02 }}
+                            className={`max-w-[88%] rounded-lg border px-3.5 py-2.5 shadow-sm ${
+                              m.sender === role
+                                ? 'border-primary/55 bg-primary text-primary-foreground'
+                                : 'border-primary/25 bg-background text-foreground'
+                            }`}
+                          >
+                            <div
+                              className={`mb-1 text-xs font-semibold ${
+                                m.sender === role
+                                  ? 'text-primary-foreground/90'
+                                  : 'text-primary/80'
                               }`}
                             >
-                             <div className="mb-1 text-sm font-semibold opacity-80">
-                               {m.sender === 'doctor' ? 'Doctor' : 'Patient'}
-                             </div>
-                             <p className="text-base leading-relaxed">{m.text}</p>
+                              {m.sender === 'doctor'
+                                ? doctorDisplayName
+                                : patientDisplayName}
+                              {m.sender === 'patient'
+                                ? ` • ${remoteLanguageName}`
+                                : ''}
+                            </div>
+                            <p className="text-sm leading-relaxed font-medium">
+                              {m.text}
+                            </p>
                           </motion.div>
                         </div>
                       </MessageAnimation>
@@ -746,10 +1033,10 @@ export default function SessionPage() {
                   </div>
                 </ScrollArea>
 
-                <div className="flex gap-2 shrink-0">
+                <div className="flex shrink-0 gap-2">
                   <Textarea
-                    placeholder="Type a message..."
-                    className="min-h-[60px] resize-none flex-1 bg-background/90 border-primary/25 px-4 py-3 text-base focus:border-primary/50 transition-colors"
+                    placeholder={t('session.typeMessage')}
+                    className="min-h-[52px] resize-none flex-1 bg-background/90 border-primary/25 px-3.5 py-2.5 text-sm focus:border-primary/50 transition-colors"
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' && !e.shiftKey) {
                         e.preventDefault();
@@ -757,10 +1044,13 @@ export default function SessionPage() {
                       }
                     }}
                   />
-                  <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}>
+                  <motion.div
+                    whileHover={{ scale: 1.03 }}
+                    whileTap={{ scale: 0.97 }}
+                  >
                     <Button
                       size="icon"
-                      className="size-[60px] rounded-xl salus-button-gradient salus-neon-pulse-btn"
+                      className="size-[52px] rounded-lg salus-button-gradient salus-neon-pulse-btn salus-session-control-hover"
                       onClick={() => {
                         const textarea = document.querySelector(
                           'textarea',
@@ -768,7 +1058,7 @@ export default function SessionPage() {
                         sendMessage(textarea);
                       }}
                     >
-                      <Send className="size-6" />
+                      <Send className="size-5" />
                     </Button>
                   </motion.div>
                 </div>

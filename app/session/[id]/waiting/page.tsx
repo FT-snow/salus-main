@@ -8,11 +8,14 @@ import { api } from '@/convex/_generated/api';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { LanguageSwitcher } from '@/components/LanguageSwitcher';
+import { useLanguage } from '@/components/LanguageProvider';
 import { getTuiCommand, hasPublicTuiRelay } from '@/lib/tui-command';
 
 export default function WaitingRoomPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
+  const { t, lang } = useLanguage();
   const searchParams = useSearchParams();
   const shouldReduceMotion = useReducedMotion();
   const sessionId = useMemo(
@@ -35,9 +38,9 @@ export default function WaitingRoomPage() {
       session &&
       (session.status === 'claimed' || session.status === 'in_call')
     ) {
-      router.push(`/session/${sessionId}?role=${role}`);
+      router.push(`/session/${sessionId}?role=${role}&lang=${lang}`);
     }
-  }, [session, sessionId, role, router]);
+  }, [session, sessionId, role, router, lang]);
 
   const tuiCommand = getTuiCommand(sessionId);
   const publicRelayAvailable = hasPublicTuiRelay();
@@ -51,18 +54,27 @@ export default function WaitingRoomPage() {
       >
         <Card className="border-primary/20 bg-card/96 text-card-foreground shadow-md">
           <CardHeader>
-            <CardTitle>Waiting room</CardTitle>
+            <div className="flex items-start justify-between gap-3">
+              <CardTitle>{t('waiting.title')}</CardTitle>
+              <LanguageSwitcher />
+            </div>
           </CardHeader>
           <CardContent className="space-y-6">
             <div className="rounded-md border border-primary/20 bg-secondary/35 p-4">
-              <p className="text-sm text-muted-foreground">Your session ID</p>
+              <p className="text-sm text-muted-foreground">
+                {t('waiting.sessionId')}
+              </p>
               <div className="mt-2 flex items-center gap-2">
-                <Input readOnly value={sessionId} className="font-mono bg-background/80" />
+                <Input
+                  readOnly
+                  value={sessionId}
+                  className="font-mono bg-background/80"
+                />
                 <Button
                   type="button"
                   onClick={() => navigator.clipboard.writeText(sessionId)}
                 >
-                  Copy
+                  {t('common.copy')}
                 </Button>
               </div>
             </div>
@@ -70,17 +82,21 @@ export default function WaitingRoomPage() {
             <div className="rounded-md border border-dashed border-primary/35 bg-background/75 p-4">
               <p className="text-sm text-muted-foreground">
                 {publicRelayAvailable
-                  ? 'If your connection is unstable, use our ultra-low-bandwidth TUI chat:'
-                  : 'Public SSH relay is unavailable on this deployment. Run the local TUI fallback from your repo root:'}
+                  ? t('waiting.unstable')
+                  : t('waiting.noRelay')}
               </p>
               <div className="mt-2 flex items-center gap-2">
-                <Input readOnly value={tuiCommand} className="font-mono bg-background/80" />
+                <Input
+                  readOnly
+                  value={tuiCommand}
+                  className="font-mono bg-background/80"
+                />
                 <Button
                   type="button"
                   variant="secondary"
                   onClick={() => navigator.clipboard.writeText(tuiCommand)}
                 >
-                  Copy
+                  {t('common.copy')}
                 </Button>
               </div>
             </div>
@@ -90,16 +106,20 @@ export default function WaitingRoomPage() {
                 variant="outline"
                 className="w-full sm:w-auto"
                 onClick={() =>
-                  router.push(`/chat?sessionId=${sessionId}&role=${role}`)
+                  router.push(
+                    `/chat?sessionId=${sessionId}&role=${role}&lang=${lang}`,
+                  )
                 }
               >
-                Open AI chat
+                {t('waiting.openAiChat')}
               </Button>
               <Button
                 className="w-full sm:w-auto"
-                onClick={() => router.push(`/session/${sessionId}?role=${role}`)}
+                onClick={() =>
+                  router.push(`/session/${sessionId}?role=${role}&lang=${lang}`)
+                }
               >
-                Go to call
+                {t('waiting.goCall')}
               </Button>
             </div>
           </CardContent>

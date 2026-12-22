@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { z } from 'zod';
 import { useForm } from 'react-hook-form';
@@ -25,17 +25,18 @@ import { Progress } from '@/components/ui/progress';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Separator } from '@/components/ui/separator';
 import { Textarea } from '@/components/ui/textarea';
+import { LanguageSwitcher } from '@/components/LanguageSwitcher';
+import { useLanguage } from '@/components/LanguageProvider';
 import { cn } from '@/lib/utils';
+import { LANGUAGE_LABELS } from '@/lib/i18n';
 
-const schema = z.object({
-  category: z.string().min(1, 'Select a category'),
-  urgency: z.enum(['routine', 'urgent', 'emergency']),
-  language: z.string().min(1, 'Select a language'),
-  symptoms: z.string().min(1, 'Please describe your issue'),
-  consent: z.boolean().refine((v) => v === true, 'Consent is required'),
-});
-
-type FormValues = z.infer<typeof schema>;
+type FormValues = {
+  category: string;
+  urgency: 'routine' | 'urgent' | 'emergency';
+  language: string;
+  symptoms: string;
+  consent: boolean;
+};
 
 function generateSessionId(): string {
   const arr = new Uint8Array(16);
@@ -47,16 +48,41 @@ function generateSessionId(): string {
 
 export default function PatientQuestionnairePage() {
   const router = useRouter();
+  const { t, lang } = useLanguage();
   const [submitting, setSubmitting] = useState(false);
   const [step, setStep] = useState(0);
   const [direction, setDirection] = useState(1);
   const enqueue = useMutation(api.index.enqueueSession);
   const shouldReduceMotion = useReducedMotion();
+  const initializedLanguageRef = useRef(false);
+
+  const schema = useMemo(
+    () =>
+      z.object({
+        category: z.string().min(1, t('patient.error.category')),
+        urgency: z.enum(['routine', 'urgent', 'emergency']),
+        language: z.string().min(1, t('patient.error.language')),
+        symptoms: z.string().min(1, t('patient.error.symptoms')),
+        consent: z
+          .boolean()
+          .refine((v) => v === true, t('patient.error.consent')),
+      }),
+    [t],
+  );
 
   const steps = [
-    { title: 'Basics', blurb: 'Category and urgency' },
-    { title: 'Details', blurb: 'Language and symptoms' },
-    { title: 'Confirm', blurb: 'Consent and review' },
+    {
+      title: t('patient.steps.basics.title'),
+      blurb: t('patient.steps.basics.blurb'),
+    },
+    {
+      title: t('patient.steps.details.title'),
+      blurb: t('patient.steps.details.blurb'),
+    },
+    {
+      title: t('patient.steps.confirm.title'),
+      blurb: t('patient.steps.confirm.blurb'),
+    },
   ] as const;
 
   const form = useForm<FormValues>({
@@ -70,6 +96,16 @@ export default function PatientQuestionnairePage() {
     },
   });
 
+  useEffect(() => {
+    if (initializedLanguageRef.current) return;
+    form.setValue('language', lang, {
+      shouldValidate: false,
+      shouldDirty: false,
+      shouldTouch: false,
+    });
+    initializedLanguageRef.current = true;
+  }, [form, lang]);
+
   async function onSubmit(values: FormValues) {
     setSubmitting(true);
     try {
@@ -79,7 +115,9 @@ export default function PatientQuestionnairePage() {
         sessionId,
         triage: { category, urgency, language, symptoms },
       });
-      router.push(`/session/${sessionId}/waiting?role=patient`);
+      router.push(
+        `/session/${sessionId}/waiting?role=patient&lang=${language}`,
+      );
     } finally {
       setSubmitting(false);
     }
@@ -120,9 +158,14 @@ export default function PatientQuestionnairePage() {
       >
         <Card className="w-full border-primary/15 bg-card/96 shadow-lg">
           <CardHeader>
-            <CardTitle className="text-2xl">Get care in minutes</CardTitle>
+            <div className="flex items-start justify-between gap-3">
+              <CardTitle className="text-2xl">
+                {t('patient.getCareMinutes')}
+              </CardTitle>
+              <LanguageSwitcher />
+            </div>
             <p className="mt-1 text-sm text-muted-foreground">
-              Answer a few quick questions so we can route you appropriately.
+              {t('patient.answerQuickQuestions')}
             </p>
             <div className="mt-4">
               <Progress value={progressValue} />
@@ -135,7 +178,7 @@ export default function PatientQuestionnairePage() {
                   <motion.li
                     key={s.title}
                     layout
-                      className="flex items-center gap-3 rounded-lg"
+                    className="flex items-center gap-3 rounded-lg"
                   >
                     <motion.div
                       animate={
@@ -225,7 +268,7 @@ export default function PatientQuestionnairePage() {
                             name="category"
                             render={({ field }) => (
                               <FormItem>
-                                <FormLabel>Category</FormLabel>
+                                <FormLabel>{t('patient.category')}</FormLabel>
                                 <FormControl>
                                   <RadioGroup
                                     value={field.value}
@@ -233,18 +276,27 @@ export default function PatientQuestionnairePage() {
                                     className="grid grid-cols-2 gap-3 md:grid-cols-4"
                                   >
                                     {[
-                                      { value: 'general', label: 'General' },
+                                      {
+                                        value: 'general',
+                                        label: t('patient.category.general'),
+                                      },
                                       {
                                         value: 'dermatology',
-                                        label: 'Dermatology',
+                                        label: t(
+                                          'patient.category.dermatology',
+                                        ),
                                       },
                                       {
                                         value: 'respiratory',
-                                        label: 'Respiratory',
+                                        label: t(
+                                          'patient.category.respiratory',
+                                        ),
                                       },
                                       {
                                         value: 'mental_health',
-                                        label: 'Mental health',
+                                        label: t(
+                                          'patient.category.mental_health',
+                                        ),
                                       },
                                     ].map((opt) => {
                                       const id = `category-${opt.value}`;
@@ -269,7 +321,7 @@ export default function PatientQuestionnairePage() {
                                             htmlFor={id}
                                             className={cn(
                                               'flex cursor-pointer select-none items-center justify-center rounded-md border p-3 text-sm transition-colors',
-                                               selected
+                                              selected
                                                 ? 'border-primary/60 bg-primary/12 ring-1 ring-primary/25 shadow-xs'
                                                 : 'border-border bg-background/80 hover:bg-muted/70',
                                             )}
@@ -281,7 +333,11 @@ export default function PatientQuestionnairePage() {
                                     })}
                                   </RadioGroup>
                                 </FormControl>
-                                <FormMessage />
+                                <FormMessage>
+                                  {form.formState.errors.category?.message
+                                    ? t(form.formState.errors.category.message)
+                                    : null}
+                                </FormMessage>
                               </FormItem>
                             )}
                           />
@@ -291,7 +347,7 @@ export default function PatientQuestionnairePage() {
                             name="urgency"
                             render={({ field }) => (
                               <FormItem>
-                                <FormLabel>Urgency</FormLabel>
+                                <FormLabel>{t('patient.urgency')}</FormLabel>
                                 <FormControl>
                                   <RadioGroup
                                     value={field.value}
@@ -299,11 +355,17 @@ export default function PatientQuestionnairePage() {
                                     className="grid grid-cols-3 gap-3"
                                   >
                                     {[
-                                      { value: 'routine', label: 'Routine' },
-                                      { value: 'urgent', label: 'Urgent' },
+                                      {
+                                        value: 'routine',
+                                        label: t('patient.urgency.routine'),
+                                      },
+                                      {
+                                        value: 'urgent',
+                                        label: t('patient.urgency.urgent'),
+                                      },
                                       {
                                         value: 'emergency',
-                                        label: 'Emergency',
+                                        label: t('patient.urgency.emergency'),
                                       },
                                     ].map((opt) => {
                                       const id = `urgency-${opt.value}`;
@@ -328,7 +390,7 @@ export default function PatientQuestionnairePage() {
                                             htmlFor={id}
                                             className={cn(
                                               'flex cursor-pointer select-none items-center justify-center rounded-md border p-3 text-sm transition-colors',
-                                               selected
+                                              selected
                                                 ? 'border-primary/60 bg-primary/12 ring-1 ring-primary/25 shadow-xs'
                                                 : 'border-border bg-background/80 hover:bg-muted/70',
                                             )}
@@ -340,7 +402,10 @@ export default function PatientQuestionnairePage() {
                                     })}
                                   </RadioGroup>
                                 </FormControl>
-                                <FormMessage />
+                                <FormMessage>
+                                  {form.formState.errors.urgency?.message ??
+                                    null}
+                                </FormMessage>
                               </FormItem>
                             )}
                           />
@@ -354,7 +419,7 @@ export default function PatientQuestionnairePage() {
                             name="language"
                             render={({ field }) => (
                               <FormItem>
-                                <FormLabel>Language</FormLabel>
+                                <FormLabel>{t('patient.language')}</FormLabel>
                                 <FormControl>
                                   <RadioGroup
                                     value={field.value}
@@ -362,10 +427,22 @@ export default function PatientQuestionnairePage() {
                                     className="grid grid-cols-2 gap-3 md:grid-cols-4"
                                   >
                                     {[
-                                      { value: 'en', label: 'English' },
-                                      { value: 'hi', label: 'Hindi' },
-                                      { value: 'es', label: 'Spanish' },
-                                      { value: 'fr', label: 'French' },
+                                      {
+                                        value: 'en',
+                                        label: LANGUAGE_LABELS.en,
+                                      },
+                                      {
+                                        value: 'hi',
+                                        label: LANGUAGE_LABELS.hi,
+                                      },
+                                      {
+                                        value: 'es',
+                                        label: LANGUAGE_LABELS.es,
+                                      },
+                                      {
+                                        value: 'fr',
+                                        label: LANGUAGE_LABELS.fr,
+                                      },
                                     ].map((opt) => {
                                       const id = `language-${opt.value}`;
                                       const selected =
@@ -389,7 +466,7 @@ export default function PatientQuestionnairePage() {
                                             htmlFor={id}
                                             className={cn(
                                               'flex cursor-pointer select-none items-center justify-center rounded-md border p-3 text-sm transition-colors',
-                                               selected
+                                              selected
                                                 ? 'border-primary/60 bg-primary/12 ring-1 ring-primary/25 shadow-xs'
                                                 : 'border-border bg-background/80 hover:bg-muted/70',
                                             )}
@@ -401,7 +478,11 @@ export default function PatientQuestionnairePage() {
                                     })}
                                   </RadioGroup>
                                 </FormControl>
-                                <FormMessage />
+                                <FormMessage>
+                                  {form.formState.errors.language?.message
+                                    ? t(form.formState.errors.language.message)
+                                    : null}
+                                </FormMessage>
                               </FormItem>
                             )}
                           />
@@ -411,18 +492,24 @@ export default function PatientQuestionnairePage() {
                             name="symptoms"
                             render={({ field }) => (
                               <FormItem>
-                                <FormLabel>Describe your issue</FormLabel>
+                                <FormLabel>
+                                  {t('patient.describeIssue')}
+                                </FormLabel>
                                 <FormControl>
                                   <Textarea
-                                    placeholder="Brief description"
+                                    placeholder={t('patient.briefDescription')}
                                     className="min-h-28"
                                     {...field}
                                   />
                                 </FormControl>
                                 <FormDescription className="text-muted-foreground">
-                                  Keep it brief and specific.
+                                  {t('patient.keepBrief')}
                                 </FormDescription>
-                                <FormMessage />
+                                <FormMessage>
+                                  {form.formState.errors.symptoms?.message
+                                    ? t(form.formState.errors.symptoms.message)
+                                    : null}
+                                </FormMessage>
                               </FormItem>
                             )}
                           />
@@ -433,12 +520,12 @@ export default function PatientQuestionnairePage() {
                         <>
                           <div className="rounded-md border border-primary/20 bg-secondary/35 p-4">
                             <div className="mb-3 text-sm font-medium">
-                              Review
+                              {t('patient.review')}
                             </div>
                             <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
                               <div>
                                 <dt className="text-muted-foreground">
-                                  Category
+                                  {t('summary.category')}
                                 </dt>
                                 <dd className="font-medium capitalize">
                                   {form.getValues('category') || '-'}
@@ -446,7 +533,7 @@ export default function PatientQuestionnairePage() {
                               </div>
                               <div>
                                 <dt className="text-muted-foreground">
-                                  Urgency
+                                  {t('summary.urgency')}
                                 </dt>
                                 <dd className="font-medium capitalize">
                                   {form.getValues('urgency') || '-'}
@@ -454,14 +541,21 @@ export default function PatientQuestionnairePage() {
                               </div>
                               <div>
                                 <dt className="text-muted-foreground">
-                                  Language
+                                  {t('summary.language')}
                                 </dt>
                                 <dd className="font-medium uppercase">
-                                  {form.getValues('language') || '-'}
+                                  {LANGUAGE_LABELS[
+                                    (form.getValues('language') ||
+                                      'en') as keyof typeof LANGUAGE_LABELS
+                                  ] ||
+                                    form.getValues('language') ||
+                                    '-'}
                                 </dd>
                               </div>
                               <div className="col-span-2">
-                                <dt className="text-muted-foreground">Issue</dt>
+                                <dt className="text-muted-foreground">
+                                  {t('patient.issue')}
+                                </dt>
                                 <dd className="whitespace-pre-wrap font-medium">
                                   {form.getValues('symptoms') || '-'}
                                 </dd>
@@ -488,11 +582,14 @@ export default function PatientQuestionnairePage() {
                                     htmlFor="consent"
                                     className="leading-tight"
                                   >
-                                    I consent to use this service and agree to
-                                    the privacy notice.
+                                    {t('patient.consent')}
                                   </Label>
                                 </div>
-                                <FormMessage />
+                                <FormMessage>
+                                  {form.formState.errors.consent?.message
+                                    ? t(form.formState.errors.consent.message)
+                                    : null}
+                                </FormMessage>
                               </FormItem>
                             )}
                           />
@@ -509,7 +606,7 @@ export default function PatientQuestionnairePage() {
                     onClick={back}
                     className="w-full sm:w-auto"
                   >
-                    <ChevronLeft className="mr-1 h-4 w-4" /> Back
+                    <ChevronLeft className="mr-1 h-4 w-4" /> {t('common.back')}
                   </Button>
                   {step < steps.length - 1 ? (
                     <Button
@@ -517,7 +614,8 @@ export default function PatientQuestionnairePage() {
                       onClick={() => void next()}
                       className="w-full sm:w-auto"
                     >
-                      Next <ChevronRight className="ml-1 h-4 w-4" />
+                      {t('common.next')}{' '}
+                      <ChevronRight className="ml-1 h-4 w-4" />
                     </Button>
                   ) : (
                     <Button
@@ -525,7 +623,7 @@ export default function PatientQuestionnairePage() {
                       disabled={submitting}
                       className="w-full sm:w-auto"
                     >
-                      {submitting ? 'Submitting...' : 'Submit'}
+                      {submitting ? t('common.submitting') : t('common.submit')}
                     </Button>
                   )}
                 </div>

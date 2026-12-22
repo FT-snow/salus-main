@@ -5,12 +5,30 @@ import {
   extractReasoningMiddleware,
   wrapLanguageModel,
 } from 'ai';
-import { SYSTEM_PROMPT } from '@/lib/ai/prompt';
-import { vllm } from '@/lib/ai/vllm';
+import { getSystemPrompt } from '@/lib/ai/prompt';
+import { resolveLanguage } from '@/lib/i18n';
+import { isVllmConfigured, vllm } from '@/lib/ai/vllm';
 
 export async function POST(req: Request) {
-  const { messages, model }: { messages: UIMessage[]; model: string } =
-    await req.json();
+  if (!isVllmConfigured()) {
+    return Response.json(
+      {
+        error:
+          'AI chat is not configured. Set VLLM_API_KEY and VLLM_BASE_URL in your environment.',
+      },
+      { status: 503 },
+    );
+  }
+
+  const {
+    messages,
+    model,
+    language,
+  }: {
+    messages: UIMessage[];
+    model: string;
+    language?: string;
+  } = await req.json();
 
   const middleware = extractReasoningMiddleware({
     tagName: 'think',
@@ -21,10 +39,12 @@ export async function POST(req: Request) {
     middleware: middleware,
   });
 
+  const selectedLanguage = resolveLanguage(language);
+
   const result = streamText({
     model: wrappedLanguageModel,
     messages: convertToModelMessages(messages),
-    system: SYSTEM_PROMPT,
+    system: getSystemPrompt(selectedLanguage),
   });
 
   return result.toUIMessageStreamResponse({

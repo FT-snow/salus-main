@@ -42,6 +42,8 @@ import {
 } from '@/components/ai-elements/reasoning';
 import { Loader } from '@/components/ai-elements/loader';
 import { Suggestion, Suggestions } from '@/components/ai-elements/suggestion';
+import { useLanguage } from '@/components/LanguageProvider';
+import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 
 const DEFAULT_MODEL =
   process.env.NEXT_PUBLIC_AI_MODEL || 'meta-llama/llama-3.1-8b-instruct';
@@ -57,6 +59,7 @@ type ChatPart = {
 };
 
 function ChatPageContent({ onNewChat }: { onNewChat: () => void }) {
+  const { t, lang } = useLanguage();
   const [input, setInput] = useState('');
   const [model, setModel] = useState<string>(DEFAULT_MODEL);
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -87,10 +90,10 @@ function ChatPageContent({ onNewChat }: { onNewChat: () => void }) {
   }, [searchParams]);
 
   const suggestions = [
-    'I have new symptoms and I am not sure what to do next.',
-    'What warning signs right now should make me seek urgent care?',
-    'Help me understand my recent test results.',
-    'Could my current medications interact with each other?',
+    t('chat.suggestion.1'),
+    t('chat.suggestion.2'),
+    t('chat.suggestion.3'),
+    t('chat.suggestion.4'),
   ];
 
   const handleSubmit = (message: PromptInputMessage) => {
@@ -102,7 +105,7 @@ function ChatPageContent({ onNewChat }: { onNewChat: () => void }) {
         text: message.text as string,
       },
       {
-        body: { model },
+        body: { model, language: lang },
       },
     );
     setInput('');
@@ -110,7 +113,7 @@ function ChatPageContent({ onNewChat }: { onNewChat: () => void }) {
 
   const handleBackToWaitingRoom = () => {
     if (sessionId) {
-      router.push(`/session/${sessionId}/waiting?role=${role}`);
+      router.push(`/session/${sessionId}/waiting?role=${role}&lang=${lang}`);
       return;
     }
     router.back();
@@ -136,9 +139,10 @@ function ChatPageContent({ onNewChat }: { onNewChat: () => void }) {
                 className="flex items-center gap-2 border border-primary/20 bg-background/70"
               >
                 <ArrowLeft className="h-4 w-4" />
-                Back to Waiting Room
+                {t('chat.backWaiting')}
               </Button>
             </motion.div>
+            <LanguageSwitcher />
           </div>
           <motion.div
             whileTap={shouldReduceMotion ? undefined : { scale: 0.98 }}
@@ -150,7 +154,7 @@ function ChatPageContent({ onNewChat }: { onNewChat: () => void }) {
               className="flex items-center gap-2 salus-glow-border"
             >
               <Plus className="h-4 w-4" />
-              New Chat
+              {t('chat.new')}
             </Button>
           </motion.div>
         </div>
@@ -212,7 +216,7 @@ function ChatPageContent({ onNewChat }: { onNewChat: () => void }) {
                               <Actions className="mt-2">
                                 <Action
                                   onClick={() => regenerate()}
-                                  label={'Retry'}
+                                  label={t('chat.retry')}
                                 >
                                   <RefreshCcwIcon className="size-3" />
                                 </Action>
@@ -222,7 +226,7 @@ function ChatPageContent({ onNewChat }: { onNewChat: () => void }) {
                                       part.text || '',
                                     )
                                   }
-                                  label={'Copy'}
+                                  label={t('chat.copy')}
                                 >
                                   <CopyIcon className="size-3" />
                                 </Action>
@@ -280,7 +284,10 @@ function ChatPageContent({ onNewChat }: { onNewChat: () => void }) {
           </Suggestions>
         </div>
 
-        <PromptInput onSubmit={handleSubmit} className="mt-1 border border-primary/15 bg-card/95">
+        <PromptInput
+          onSubmit={handleSubmit}
+          className="mt-1 border border-primary/15 bg-card/95"
+        >
           <PromptInputBody>
             <PromptInputTextarea
               onChange={(e) => setInput(e.target.value)}
@@ -320,6 +327,8 @@ function ChatPageContent({ onNewChat }: { onNewChat: () => void }) {
 }
 
 function ChatPageLoading() {
+  const { t } = useLanguage();
+
   return (
     <div className="relative mx-auto h-dvh max-w-5xl p-3 sm:p-6">
       <div className="flex h-full flex-col">
@@ -332,7 +341,7 @@ function ChatPageLoading() {
               className="flex items-center gap-2"
             >
               <ArrowLeft className="h-4 w-4" />
-              Back to Waiting Room
+              {t('chat.backWaiting')}
             </Button>
           </div>
         </div>

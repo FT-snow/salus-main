@@ -7,6 +7,9 @@ export class PeerJsEngine implements CallEngine {
   private conn: ReturnType<Peer['connect']> | null = null;
   private pc: RTCPeerConnection | null = null;
   private local: MediaStream | null = null;
+  private connectedEmitted = false;
+  private isReconnecting = false;
+  private mediaRetryTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private myId: string,
@@ -14,14 +17,279 @@ export class PeerJsEngine implements CallEngine {
     private events: EngineEvents = {},
   ) {}
 
-  async start(audioOnly = false): Promise<MediaStream> {
-    this.ensureSecureContextOrThrow();
-    this.peer = new Peer(this.myId, {
+  private createPeer(): Peer {
+    return new Peer(this.myId, {
       config: {
-        iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+        iceServers: this.resolveIceServers(),
       },
     });
+  }
 
+  private resolveIceServers(): RTCIceServer[] {
+    const servers: RTCIceServer[] = [];
+
+    const fromJson = this.parseIceServersFromEnv(
+      process.env.NEXT_PUBLIC_WEBRTC_ICE_SERVERS,
+    );
+    if (fromJson.length > 0) {
+      servers.push(...fromJson);
+    }
+
+    const turnUrlsRaw = process.env.NEXT_PUBLIC_WEBRTC_TURN_URL;
+    const turnUsername = process.env.NEXT_PUBLIC_WEBRTC_TURN_USERNAME;
+    const turnCredential = process.env.NEXT_PUBLIC_WEBRTC_TURN_CREDENTIAL;
+    if (turnUrlsRaw && turnUsername && turnCredential) {
+      const urls = turnUrlsRaw
+        .split(',')
+        .map((value) => value.trim())
+        .filter((value) => value.length > 0);
+
+      if (urls.length > 0) {
+        servers.push({
+          urls: urls.length === 1 ? urls[0] : urls,
+          username: turnUsername,
+          credential: turnCredential,
+        });
+      }
+    }
+
+    if (servers.length === 0) {
+      servers.push({ urls: 'stun:stun.l.google.com:19302' });
+    }
+
+    return servers;
+  }
+
+  private parseIceServersFromEnv(raw: string | undefined): RTCIceServer[] {
+    if (!raw) return [];
+    try {
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter((server) => this.isValidIceServer(server));
+    } catch {
+      this.events.onError?.(
+        'Invalid NEXT_PUBLIC_WEBRTC_ICE_SERVERS JSON. Falling back to default ICE.',
+      );
+      return [];
+    }
+  }
+
+  private isValidIceServer(server: unknown): server is RTCIceServer {
+    if (!server || typeof server !== 'object') return false;
+    const candidate = server as Partial<RTCIceServer>;
+
+    if (typeof candidate.urls === 'string') {
+      return candidate.urls.trim().length > 0;
+    }
+
+    if (Array.isArray(candidate.urls)) {
+      return candidate.urls.some(
+        (url) => typeof url === 'string' && url.trim().length > 0,
+      );
+    }
+
+    return false;
+  }
+
+  async start(audioOnly = false): Promise<MediaStream> {
+    if (this.peer && !this.peer.destroyed && this.local) {
+      return this.local;
+    }
+
+    this.ensureSecureContextOrThrow();
+    this.connectedEmitted = false;
+
+    this.peer = this.createPeer();
+
+    try {
+      this.local = await this.acquireLocalStream(audioOnly);
+    } catch (e: any) {
+      this.events.onError?.(this.formatGetUserMediaError(e));
+      throw e;
+    }
+
+    await new Promise<void>((resolve, reject) => {
+      if (!this.peer) return reject(new Error('Peer not created'));
+      this.peer.on('open', () => resolve());
+      this.peer.on('error', (e) => {
+        this.events.onError?.(e.message);
+        reject(e);
+      });
+    });
+
+    this.peer.on('error', (e) => {
+      this.events.onError?.(e.message);
+    });
+
+    this.setupDataChannelHandlers();
+    this.setupIncomingCallHandlers();
+
+    if (this.shouldInitiate()) {
+      this.startOutgoingCall();
+    }
+
+    return this.local;
+  }
+
+  async reconnect(audioOnly = false): Promise<MediaStream> {
+    if (this.isReconnecting) {
+      if (this.local) return this.local;
+      throw new Error('Reconnect already in progress');
+    }
+
+    this.isReconnecting = true;
+    try {
+      this.close();
+      await new Promise((resolve) => setTimeout(resolve, 160));
+      return await this.start(audioOnly);
+    } finally {
+      this.isReconnecting = false;
+    }
+  }
+
+  private shouldInitiate(): boolean {
+    return this.myId.localeCompare(this.otherId) < 0;
+  }
+
+  private setupDataChannelHandlers(): void {
+    if (!this.peer) return;
+
+    this.peer.on('connection', (incoming) => {
+      this.bindDataConnection(incoming);
+    });
+
+    if (this.shouldInitiate()) {
+      const outgoing = this.peer.connect(this.otherId);
+      this.bindDataConnection(outgoing);
+    }
+  }
+
+  private bindDataConnection(conn: ReturnType<Peer['connect']>): void {
+    if (this.conn && this.conn !== conn) {
+      try {
+        conn.close();
+      } catch {}
+      return;
+    }
+
+    this.conn = conn;
+
+    conn.on('open', () => {
+      this.emitConnected();
+    });
+
+    conn.on('data', (d) => {
+      this.events.onData?.(String(d));
+    });
+
+    conn.on('close', () => {
+      if (this.conn === conn) {
+        this.conn = null;
+      }
+    });
+
+    conn.on('error', (e) => {
+      this.events.onError?.(e.message);
+    });
+  }
+
+  private setupIncomingCallHandlers(): void {
+    if (!this.peer) return;
+
+    this.peer.on('call', (incoming) => {
+      if (!this.local) {
+        try {
+          incoming.close();
+        } catch {}
+        return;
+      }
+
+      if (this.call && this.call !== incoming) {
+        try {
+          incoming.close();
+        } catch {}
+        return;
+      }
+
+      incoming.answer(this.local);
+      this.bindMediaCall(incoming);
+    });
+  }
+
+  private startOutgoingCall(): void {
+    if (!this.peer || !this.local || this.peer.destroyed) return;
+    if (this.call) return;
+
+    try {
+      const outgoing = this.peer.call(this.otherId, this.local);
+      this.bindMediaCall(outgoing);
+    } catch (e: any) {
+      this.events.onError?.(e?.message ?? 'Failed to start call');
+      this.scheduleMediaRetry();
+    }
+  }
+
+  private bindMediaCall(call: ReturnType<Peer['call']>): void {
+    if (this.call && this.call !== call) {
+      try {
+        this.call.close();
+      } catch {}
+    }
+
+    this.call = call;
+    this.pc =
+      ((call as any)?.peerConnection as RTCPeerConnection | null) ?? this.pc;
+
+    call.on('stream', (remote) => {
+      this.pc =
+        ((call as any)?.peerConnection as RTCPeerConnection | null) ?? this.pc;
+      this.clearMediaRetryTimer();
+      this.emitConnected();
+      this.events.onRemoteStream?.(remote);
+    });
+
+    call.on('error', (e) => {
+      this.events.onError?.(e.message);
+      if (this.call === call) {
+        this.call = null;
+        this.pc = null;
+      }
+      this.scheduleMediaRetry();
+    });
+
+    call.on('close', () => {
+      if (this.call === call) {
+        this.call = null;
+        this.pc = null;
+      }
+      this.scheduleMediaRetry();
+    });
+  }
+
+  private clearMediaRetryTimer(): void {
+    if (!this.mediaRetryTimer) return;
+    clearTimeout(this.mediaRetryTimer);
+    this.mediaRetryTimer = null;
+  }
+
+  private scheduleMediaRetry(): void {
+    if (!this.shouldInitiate()) return;
+    if (!this.peer || this.peer.destroyed || !this.local || this.call) return;
+    if (this.mediaRetryTimer) return;
+
+    this.mediaRetryTimer = setTimeout(() => {
+      this.mediaRetryTimer = null;
+      this.startOutgoingCall();
+    }, 1200);
+  }
+
+  private emitConnected(): void {
+    if (this.connectedEmitted) return;
+    this.connectedEmitted = true;
+    this.events.onConnected?.();
+  }
+
+  private async acquireLocalStream(audioOnly: boolean): Promise<MediaStream> {
     const constraints: MediaStreamConstraints = {
       audio: {
         channelCount: 1,
@@ -37,50 +305,36 @@ export class PeerJsEngine implements CallEngine {
           },
     };
 
-    try {
-      this.local = await navigator.mediaDevices.getUserMedia(constraints);
-    } catch (e: any) {
-      this.events.onError?.(this.formatGetUserMediaError(e));
-      throw e;
+    return await navigator.mediaDevices.getUserMedia(constraints);
+  }
+
+  private getActivePeerConnection(): RTCPeerConnection | null {
+    const fromCall =
+      ((this.call as any)?.peerConnection as RTCPeerConnection | null) ?? null;
+    if (fromCall) {
+      this.pc = fromCall;
+      return fromCall;
+    }
+    return this.pc;
+  }
+
+  private findVideoSender(pc: RTCPeerConnection): RTCRtpSender | null {
+    for (const sender of pc.getSenders()) {
+      if (sender.track?.kind === 'video') {
+        return sender;
+      }
     }
 
-    await new Promise<void>((resolve, reject) => {
-      if (!this.peer) return reject(new Error('Peer not created'));
-      this.peer.on('open', () => resolve());
-      this.peer.on('error', (e) => {
-        this.events.onError?.(e.message);
-        reject(e);
-      });
-    });
+    for (const transceiver of pc.getTransceivers()) {
+      const sender = transceiver.sender;
+      const senderKind = sender.track?.kind;
+      const receiverKind = transceiver.receiver?.track?.kind;
+      if (senderKind === 'video' || receiverKind === 'video') {
+        return sender;
+      }
+    }
 
-    // Data (outgoing)
-    this.conn = this.peer.connect(this.otherId);
-    this.conn.on('open', () => this.events.onConnected?.());
-    this.conn.on('data', (d) => this.events.onData?.(String(d)));
-
-    // Data (incoming)
-    this.peer.on('connection', (incoming) => {
-      this.conn = incoming;
-      incoming.on('open', () => this.events.onConnected?.());
-      incoming.on('data', (d) => this.events.onData?.(String(d)));
-    });
-
-    // Media
-    this.call = this.peer.call(this.otherId, this.local);
-    this.call.on('stream', (remote) => this.events.onRemoteStream?.(remote));
-    this.call.on('error', (e) => this.events.onError?.(e.message));
-    this.pc = (this.call as any)?.peerConnection ?? null;
-
-    // Accept incoming
-    this.peer.on('call', (incoming) => {
-      if (!this.local) return;
-      incoming.answer(this.local);
-      incoming.on('stream', (remote) => this.events.onRemoteStream?.(remote));
-      this.pc = (incoming as any)?.peerConnection ?? this.pc;
-      this.call = incoming;
-    });
-
-    return this.local;
+    return null;
   }
 
   private isTogglingVideo = false;
@@ -88,7 +342,7 @@ export class PeerJsEngine implements CallEngine {
 
   async toggleVideo(enable?: boolean): Promise<void> {
     if (!this.local) return;
-    
+
     // Debounce: prevent rapid toggling
     const now = Date.now();
     if (this.isTogglingVideo || now - this.lastToggleTime < 500) {
@@ -98,15 +352,23 @@ export class PeerJsEngine implements CallEngine {
     this.lastToggleTime = now;
 
     try {
-      const hasVideo = this.local.getVideoTracks().length > 0;
-      const pc: RTCPeerConnection | null =
-        (this.call as any)?.peerConnection ?? this.pc ?? null;
+      const hasVideo = this.local
+        .getVideoTracks()
+        .some((track) => track.readyState === 'live');
+      const shouldEnable = enable ?? !hasVideo;
+      const pc = this.getActivePeerConnection();
 
       // Disable video
-      if (enable === false || (enable == null && hasVideo)) {
+      if (!shouldEnable) {
         const currentVideoTracks = this.local.getVideoTracks();
-        
-        // Clean up tracks properly
+
+        const videoSender = pc ? this.findVideoSender(pc) : null;
+        if (videoSender) {
+          try {
+            await videoSender.replaceTrack(null);
+          } catch {}
+        }
+
         for (const t of currentVideoTracks) {
           try {
             t.stop();
@@ -115,28 +377,13 @@ export class PeerJsEngine implements CallEngine {
             this.local.removeTrack(t);
           } catch {}
         }
-        
-        // Remove from peer connection
-        try {
-          if (pc) {
-            const videoSenders = pc
-              .getSenders()
-              .filter((s) => s.track?.kind === 'video');
-            for (const s of videoSenders) {
-              try {
-                await s.replaceTrack(null);
-              } catch {}
-            }
-          }
-        } catch {}
-        
-        await this.restartMediaCall();
+
         return;
       }
 
       // Enable video
       try {
-        // Clean up any existing video tracks first
+        // Clean up any existing tracks first
         const existingVideoTracks = this.local.getVideoTracks();
         for (const t of existingVideoTracks) {
           try {
@@ -158,7 +405,7 @@ export class PeerJsEngine implements CallEngine {
         });
 
         const timeoutPromise = new Promise<MediaStream>((_, reject) =>
-          setTimeout(() => reject(new Error('Camera timeout')), 10000)
+          setTimeout(() => reject(new Error('Camera timeout')), 10000),
         );
 
         const cam = await Promise.race([camPromise, timeoutPromise]);
@@ -172,53 +419,25 @@ export class PeerJsEngine implements CallEngine {
 
         // Attach to RTCPeerConnection
         if (pc) {
-          const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
+          const sender = this.findVideoSender(pc);
           if (sender) {
             await sender.replaceTrack(camTrack);
           } else {
             pc.addTrack(camTrack, this.local);
           }
+        } else if (this.shouldInitiate()) {
+          this.startOutgoingCall();
         }
-
-        await this.restartMediaCall();
       } catch (e: any) {
         this.events.onError?.(
           e?.name === 'NotAllowedError'
             ? 'Camera permission denied'
-            : e?.message ?? 'Failed to enable camera'
+            : (e?.message ?? 'Failed to enable camera'),
         );
         throw e;
       }
     } finally {
       this.isTogglingVideo = false;
-    }
-  }
-
-  private async restartMediaCall(): Promise<void> {
-    if (!this.peer || !this.local) return;
-    
-    try {
-      // Close existing call gracefully
-      this.call?.close();
-    } catch {}
-    
-    // Wait a bit for cleanup
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    
-    try {
-      // Ensure peer is still open
-      if (!this.peer || this.peer.destroyed) {
-        throw new Error('Peer connection lost');
-      }
-
-      const newCall = this.peer.call(this.otherId, this.local);
-      this.call = newCall;
-      newCall.on('stream', (remote) => this.events.onRemoteStream?.(remote));
-      newCall.on('error', (e) => this.events.onError?.(e.message));
-      this.pc = (newCall as any)?.peerConnection ?? this.pc;
-    } catch (e: any) {
-      this.events.onError?.(e?.message ?? 'Failed to restart call');
-      // Don't throw, allow graceful degradation
     }
   }
 
@@ -232,21 +451,36 @@ export class PeerJsEngine implements CallEngine {
   }
 
   async getStats(): Promise<RTCStatsReport | null> {
-    return this.pc ? await this.pc.getStats() : null;
+    const pc = this.getActivePeerConnection();
+    return pc ? await pc.getStats() : null;
   }
 
   close(): void {
-    try {
-      this.peer?.destroy();
-    } catch {}
+    this.clearMediaRetryTimer();
+
+    const localTracks = this.local?.getTracks() ?? [];
+    for (const track of localTracks) {
+      try {
+        track.stop();
+      } catch {}
+    }
+
     try {
       this.call?.close();
     } catch {}
     try {
       this.conn?.close();
     } catch {}
+    try {
+      this.peer?.destroy();
+    } catch {}
+
+    this.call = null;
+    this.conn = null;
+    this.peer = null;
     this.pc = null;
     this.local = null;
+    this.connectedEmitted = false;
   }
 
   // Expose RTCPeerConnection safely for read-only access (e.g., stats)

@@ -14,9 +14,12 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { authClient } from '@/lib/auth-client';
+import { useLanguage } from '@/components/LanguageProvider';
+import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 
 export default function DoctorSignupPage() {
   const router = useRouter();
+  const { t } = useLanguage();
   const shouldReduceMotion = useReducedMotion();
   const { data: session, isPending } = authClient.useSession();
   const [name, setName] = useState('');
@@ -45,7 +48,7 @@ export default function DoctorSignupPage() {
     try {
       const REQUIRED_CODE = 'SALUSDOC';
       if (authCode.trim() !== REQUIRED_CODE) {
-        setError('Invalid authorization code');
+        setError(t('doctor.error.invalidCode'));
         return;
       }
       const { error } = await authClient.signUp.email({
@@ -54,12 +57,12 @@ export default function DoctorSignupPage() {
         password,
       });
       if (error) {
-        setError(error.message || 'Sign up failed');
+        setError(error.message || t('doctor.error.signupFailed'));
         return;
       }
       router.replace('/doctor');
     } catch {
-      setError('Sign up failed');
+      setError(t('doctor.error.signupFailed'));
     } finally {
       setIsLoading(false);
     }
@@ -79,15 +82,16 @@ export default function DoctorSignupPage() {
       >
         <Card className="border-primary/20 bg-card/96 shadow-lg">
           <CardHeader>
-            <CardTitle>Doctor signup</CardTitle>
-            <CardDescription>
-              Create an account to access the portal.
-            </CardDescription>
+            <div className="flex items-start justify-between gap-3">
+              <CardTitle>{t('doctor.signup')}</CardTitle>
+              <LanguageSwitcher />
+            </div>
+            <CardDescription>{t('doctor.signupBody')}</CardDescription>
           </CardHeader>
           <CardContent>
             <form onSubmit={onSubmit} className="space-y-6">
               <div className="grid gap-3">
-                <Label htmlFor="name">Name</Label>
+                <Label htmlFor="name">{t('doctor.name')}</Label>
                 <Input
                   id="name"
                   type="text"
@@ -99,7 +103,7 @@ export default function DoctorSignupPage() {
                 />
               </div>
               <div className="grid gap-3">
-                <Label htmlFor="email">Email</Label>
+                <Label htmlFor="email">{t('doctor.email')}</Label>
                 <Input
                   id="email"
                   type="email"
@@ -112,7 +116,7 @@ export default function DoctorSignupPage() {
                 />
               </div>
               <div className="grid gap-3">
-                <Label htmlFor="password">Password</Label>
+                <Label htmlFor="password">{t('doctor.password')}</Label>
                 <Input
                   id="password"
                   type="password"
@@ -124,7 +128,7 @@ export default function DoctorSignupPage() {
                 />
               </div>
               <div className="grid gap-3">
-                <Label htmlFor="code">Authorization code</Label>
+                <Label htmlFor="code">{t('doctor.authCode')}</Label>
                 <Input
                   id="code"
                   type="text"
@@ -132,7 +136,7 @@ export default function DoctorSignupPage() {
                   value={authCode}
                   onChange={(e) => setAuthCode(e.target.value)}
                   name="code"
-                  placeholder="Enter provided code"
+                  placeholder={t('doctor.authCodePlaceholder')}
                 />
               </div>
               {error ? (
@@ -150,7 +154,7 @@ export default function DoctorSignupPage() {
               ) : null}
               <div className="flex flex-col gap-3">
                 <Button type="submit" className="w-full" disabled={isLoading}>
-                  {isLoading ? 'Creating...' : 'Create account'}
+                  {isLoading ? t('doctor.creating') : t('doctor.createAccount')}
                 </Button>
                 <Button
                   type="button"
@@ -158,7 +162,7 @@ export default function DoctorSignupPage() {
                   className="w-full"
                   onClick={() => router.push('/doctor/login')}
                 >
-                  Go to login
+                  {t('doctor.goLogin')}
                 </Button>
               </div>
             </form>

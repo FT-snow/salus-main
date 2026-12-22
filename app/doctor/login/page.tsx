@@ -14,9 +14,12 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { authClient } from '@/lib/auth-client';
+import { useLanguage } from '@/components/LanguageProvider';
+import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 
 export default function DoctorLoginPage() {
   const router = useRouter();
+  const { t } = useLanguage();
   const shouldReduceMotion = useReducedMotion();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -44,12 +47,12 @@ export default function DoctorLoginPage() {
         password,
       });
       if (error) {
-        setError(error.message || 'Login failed');
+        setError(error.message || t('doctor.error.loginFailed'));
         return;
       }
       router.replace('/doctor');
     } catch {
-      setError('Login failed');
+      setError(t('doctor.error.loginFailed'));
     } finally {
       setIsLoading(false);
     }
@@ -69,15 +72,16 @@ export default function DoctorLoginPage() {
       >
         <Card className="border-primary/20 bg-card/96 shadow-lg">
           <CardHeader>
-            <CardTitle>Doctor login</CardTitle>
-            <CardDescription>
-              Enter your credentials to continue.
-            </CardDescription>
+            <div className="flex items-start justify-between gap-3">
+              <CardTitle>{t('doctor.login')}</CardTitle>
+              <LanguageSwitcher />
+            </div>
+            <CardDescription>{t('doctor.loginBody')}</CardDescription>
           </CardHeader>
           <CardContent>
             <form onSubmit={onSubmit} className="space-y-6">
               <div className="grid gap-3">
-                <Label htmlFor="email">Email</Label>
+                <Label htmlFor="email">{t('doctor.email')}</Label>
                 <Input
                   id="email"
                   type="email"
@@ -90,7 +94,7 @@ export default function DoctorLoginPage() {
                 />
               </div>
               <div className="grid gap-3">
-                <Label htmlFor="password">Password</Label>
+                <Label htmlFor="password">{t('doctor.password')}</Label>
                 <Input
                   id="password"
                   type="password"
@@ -116,7 +120,7 @@ export default function DoctorLoginPage() {
               ) : null}
               <div className="flex flex-col gap-3">
                 <Button type="submit" className="w-full" disabled={isLoading}>
-                  {isLoading ? 'Logging in...' : 'Login'}
+                  {isLoading ? t('doctor.loggingIn') : t('doctor.loginCta')}
                 </Button>
                 <Button
                   type="button"
@@ -124,7 +128,7 @@ export default function DoctorLoginPage() {
                   className="w-full"
                   onClick={() => router.push('/doctor/signup')}
                 >
-                  Sign up
+                  {t('doctor.signupCta')}
                 </Button>
               </div>
             </form>

@@ -5,9 +5,13 @@ import { useParams } from 'next/navigation';
 import { motion, useReducedMotion } from 'framer-motion';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { useLanguage } from '@/components/LanguageProvider';
+import { LanguageSwitcher } from '@/components/LanguageSwitcher';
+import { LANGUAGE_LABELS } from '@/lib/i18n';
 
 export default function SummaryPage() {
   const params = useParams<{ id: string }>();
+  const { t } = useLanguage();
   const shouldReduceMotion = useReducedMotion();
   const sessionId = useMemo(
     () => (Array.isArray(params?.id) ? params.id[0] : params?.id) ?? '',
@@ -33,39 +37,45 @@ export default function SummaryPage() {
       >
         <Card className="border-primary/20 bg-card/96 text-card-foreground shadow-md">
           <CardHeader>
-            <CardTitle>Visit summary</CardTitle>
+            <div className="flex items-start justify-between gap-3">
+              <CardTitle>{t('summary.title')}</CardTitle>
+              <LanguageSwitcher />
+            </div>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="rounded-md border border-primary/15 bg-secondary/35 p-3 text-sm text-muted-foreground">
-              Session: {sessionId}
+              {t('summary.session')}: {sessionId}
             </div>
             {triage ? (
               <div className="space-y-1 rounded-md border border-primary/15 bg-background/80 p-3 text-sm">
                 <div>
-                  <span className="font-medium">Category:</span>{' '}
+                  <span className="font-medium">{t('summary.category')}:</span>{' '}
                   {triage.category}
                 </div>
                 <div>
-                  <span className="font-medium">Urgency:</span> {triage.urgency}
+                  <span className="font-medium">{t('summary.urgency')}:</span>{' '}
+                  {triage.urgency}
                 </div>
                 <div>
-                  <span className="font-medium">Language:</span>{' '}
-                  {triage.language}
+                  <span className="font-medium">{t('summary.language')}:</span>{' '}
+                  {LANGUAGE_LABELS[
+                    triage.language as keyof typeof LANGUAGE_LABELS
+                  ] || triage.language}
                 </div>
                 <div>
-                  <span className="font-medium">Complaint:</span>{' '}
+                  <span className="font-medium">{t('summary.complaint')}:</span>{' '}
                   {triage.symptoms}
                 </div>
               </div>
             ) : (
               <div className="text-sm text-muted-foreground">
-                No triage data found.
+                {t('summary.noTriage')}
               </div>
             )}
 
             {notesRaw ? (
               <div className="space-y-1 rounded-md border border-primary/15 bg-background/80 p-3 text-sm">
-                <div className="font-medium">Doctor notes</div>
+                <div className="font-medium">{t('summary.notes')}</div>
                 <div className="whitespace-pre-wrap text-muted-foreground">
                   {notesRaw}
                 </div>
@@ -73,8 +83,7 @@ export default function SummaryPage() {
             ) : null}
 
             <div className="rounded-md border border-dashed border-primary/35 bg-secondary/35 p-3 text-sm text-muted-foreground">
-              AI summary will appear here after the call. This will include key
-              findings, advice, and red-flags.
+              {t('summary.aiPending')}
             </div>
 
             <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
@@ -83,10 +92,13 @@ export default function SummaryPage() {
                 className="w-full sm:w-auto"
                 onClick={() => window.print()}
               >
-                Print
+                {t('summary.print')}
               </Button>
-              <Button className="w-full sm:w-auto" onClick={() => history.back()}>
-                Back
+              <Button
+                className="w-full sm:w-auto"
+                onClick={() => history.back()}
+              >
+                {t('summary.back')}
               </Button>
             </div>
           </CardContent>

@@ -20,6 +20,8 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import { LanguageSwitcher } from '@/components/LanguageSwitcher';
+import { useLanguage } from '@/components/LanguageProvider';
 import { getTuiCommand } from '@/lib/tui-command';
 
 function useLandingScrollAnimations(reducedMotion: boolean) {
@@ -90,6 +92,7 @@ function useLandingScrollAnimations(reducedMotion: boolean) {
 
 export function HomeExperience() {
   const reducedMotion = useReducedMotion() ?? false;
+  const { t } = useLanguage();
   const tuiCommand = getTuiCommand('SESSION_ID');
   useLandingScrollAnimations(reducedMotion);
 
@@ -109,14 +112,17 @@ export function HomeExperience() {
               className="h-10 w-auto"
             />
           </Link>
-          <Button
-            asChild
-            variant="outline"
-            size="sm"
-            className="border-primary/30 bg-background/60"
-          >
-            <Link href="/doctor">Doctor portal</Link>
-          </Button>
+          <div className="flex items-center gap-2">
+            <LanguageSwitcher className="hidden sm:block" />
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              className="border-primary/30 bg-background/60"
+            >
+              <Link href="/doctor">{t('home.doctorPortal')}</Link>
+            </Button>
+          </div>
         </div>
       </header>
 
@@ -132,18 +138,21 @@ export function HomeExperience() {
           className="mx-auto max-w-4xl text-center"
         >
           <p className="mb-5 text-[0.68rem] font-semibold uppercase tracking-[0.22em] text-primary/75">
-            Low-bandwidth telemedicine
+            {t('home.tagline')}
           </p>
           <h1 className="font-serif text-5xl leading-[1.05] tracking-tight md:text-7xl">
-            Care delivery that{' '}
-            <span className="salus-gradient-text">still works</span> when
-            networks fail.
+            {t('home.titlePrefix')}{' '}
+            <span className="salus-gradient-text">
+              {t('home.titleHighlight')}
+            </span>{' '}
+            {t('home.titleSuffix')}
           </h1>
           <p className="mx-auto mt-6 max-w-2xl text-pretty text-base text-foreground/75 md:text-lg">
-            Salus keeps consultations stable across high-latency and weak
-            internet conditions, so rural and underserved patients can access
-            real medical support.
+            {t('home.subtitle')}
           </p>
+          <div className="mt-4 flex justify-center sm:hidden">
+            <LanguageSwitcher />
+          </div>
           <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <motion.div
               whileHover={reducedMotion ? undefined : { y: -1.5 }}
@@ -151,7 +160,7 @@ export function HomeExperience() {
             >
               <Button asChild size="lg" className="min-w-52 salus-glow-border">
                 <Link href="/patient">
-                  Start consultation
+                  {t('home.startConsultation')}
                   <ArrowRight className="h-4 w-4" />
                 </Link>
               </Button>
@@ -166,7 +175,7 @@ export function HomeExperience() {
                 variant="outline"
                 className="min-w-52 border-primary/35 bg-background/70"
               >
-                <Link href="/emergency">Emergency access</Link>
+                <Link href="/emergency">{t('home.emergencyAccess')}</Link>
               </Button>
             </motion.div>
           </div>
@@ -183,19 +192,16 @@ export function HomeExperience() {
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-xl md:text-2xl">
                   <Stethoscope className="h-5 w-5 text-muted-foreground" />
-                  See a doctor now
+                  {t('home.seeDoctorNow')}
                 </CardTitle>
-                <CardDescription>
-                  Fill a short triage form and enter the queue in minutes.
-                </CardDescription>
+                <CardDescription>{t('home.fillShortTriage')}</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
                 <p className="text-sm text-muted-foreground">
-                  Fast intake, real-time session handoff, and fallback options
-                  when video quality drops.
+                  {t('home.fastIntake')}
                 </p>
                 <Button asChild className="w-full sm:w-auto">
-                  <Link href="/patient">I am a patient</Link>
+                  <Link href="/patient">{t('home.patientCta')}</Link>
                 </Button>
               </CardContent>
             </Card>
@@ -210,13 +216,12 @@ export function HomeExperience() {
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-lg">
                   <ShieldCheck className="h-5 w-5 text-muted-foreground" />
-                  Clinical routing
+                  {t('home.clinicalRouting')}
                 </CardTitle>
               </CardHeader>
               <CardContent>
                 <p className="text-sm text-muted-foreground">
-                  Cases are prioritized by urgency so emergency sessions are
-                  surfaced first for doctors.
+                  {t('home.clinicalRoutingBody')}
                 </p>
               </CardContent>
             </Card>
@@ -232,12 +237,9 @@ export function HomeExperience() {
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-lg">
                   <TerminalSquare className="h-5 w-5 text-muted-foreground" />
-                  Ultra-low bandwidth fallback
+                  {t('home.lowBandwidthFallback')}
                 </CardTitle>
-                <CardDescription>
-                  Use the terminal interface when standard web calls are not
-                  possible.
-                </CardDescription>
+                <CardDescription>{t('home.lowBandwidthBody')}</CardDescription>
               </CardHeader>
               <CardContent>
                 <pre className="overflow-x-auto rounded-md border border-primary/30 bg-foreground px-4 py-3 text-xs text-background">
@@ -257,34 +259,32 @@ export function HomeExperience() {
           className="rounded-2xl border border-primary/20 bg-card/78 p-6 shadow-md md:p-10"
         >
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary/75">
-            Why Salus is credible
+            {t('home.whyCredible')}
           </p>
           <h2 className="mt-3 font-serif text-3xl leading-tight md:text-4xl">
-            Built around real network failure modes.
+            {t('home.failureModes')}
           </h2>
           <p className="mt-4 max-w-3xl text-sm text-muted-foreground md:text-base">
-            Salus is designed for packet loss, latency spikes, and unstable
-            links. Consultations stay usable by preserving session flow,
-            prioritizing urgent cases, and providing a terminal fallback path.
+            {t('home.failureModesBody')}
           </p>
 
           <div className="mt-7 grid gap-3 md:grid-cols-3">
             <div className="rounded-xl border border-primary/15 bg-background/85 p-4">
-              <p className="text-sm font-medium">Resilient session flow</p>
+              <p className="text-sm font-medium">{t('home.resilientFlow')}</p>
               <p className="mt-1 text-xs text-muted-foreground">
-                Patients and doctors can continue when video quality degrades.
+                {t('home.resilientFlowBody')}
               </p>
             </div>
             <div className="rounded-xl border border-primary/15 bg-background/85 p-4">
-              <p className="text-sm font-medium">Emergency-first triage</p>
+              <p className="text-sm font-medium">{t('home.emergencyFirst')}</p>
               <p className="mt-1 text-xs text-muted-foreground">
-                Urgency-based routing helps critical cases surface first.
+                {t('home.emergencyFirstBody')}
               </p>
             </div>
             <div className="rounded-xl border border-primary/15 bg-background/85 p-4">
-              <p className="text-sm font-medium">Terminal backup path</p>
+              <p className="text-sm font-medium">{t('home.terminalBackup')}</p>
               <p className="mt-1 text-xs text-muted-foreground">
-                A low-bandwidth channel remains available when web calls fail.
+                {t('home.terminalBackupBody')}
               </p>
             </div>
           </div>

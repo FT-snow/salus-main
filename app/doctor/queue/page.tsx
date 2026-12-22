@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useMutation, useQuery } from 'convex/react';
+import { useRouter } from 'next/navigation';
 import { api } from '@/convex/_generated/api';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -15,6 +16,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { useLanguage } from '@/components/LanguageProvider';
+import { LanguageSwitcher } from '@/components/LanguageSwitcher';
+import { LANGUAGE_LABELS } from '@/lib/i18n';
 
 type QueueItem = {
   sessionId: string;
@@ -24,6 +28,8 @@ type QueueItem = {
 };
 
 export default function DoctorQueuePage() {
+  const { t } = useLanguage();
+  const router = useRouter();
   const [filterUrgency, setFilterUrgency] = useState<
     'all' | QueueItem['urgency']
   >('all');
@@ -67,7 +73,10 @@ export default function DoctorQueuePage() {
       >
         <Card className="border-primary/20 bg-card/96 text-card-foreground shadow-md">
           <CardHeader>
-            <CardTitle>Patient queue</CardTitle>
+            <div className="flex items-start justify-between gap-3">
+              <CardTitle>{t('doctor.queue')}</CardTitle>
+              <LanguageSwitcher />
+            </div>
           </CardHeader>
           <CardContent className="space-y-6">
             <div className="flex flex-wrap items-center gap-3 rounded-md border border-primary/15 bg-secondary/35 p-3">
@@ -79,19 +88,27 @@ export default function DoctorQueuePage() {
                   }
                 >
                   <SelectTrigger>
-                    <SelectValue placeholder="Urgency" />
+                    <SelectValue placeholder={t('patient.urgency')} />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">All</SelectItem>
-                    <SelectItem value="routine">Routine</SelectItem>
-                    <SelectItem value="urgent">Urgent</SelectItem>
-                    <SelectItem value="emergency">Emergency</SelectItem>
+                    <SelectItem value="all">
+                      {t('doctor.urgency.all')}
+                    </SelectItem>
+                    <SelectItem value="routine">
+                      {t('doctor.urgency.routine')}
+                    </SelectItem>
+                    <SelectItem value="urgent">
+                      {t('doctor.urgency.urgent')}
+                    </SelectItem>
+                    <SelectItem value="emergency">
+                      {t('doctor.urgency.emergency')}
+                    </SelectItem>
                   </SelectContent>
                 </Select>
               </div>
               <div className="min-w-48 flex-1">
                 <Input
-                  placeholder="Search by session id"
+                  placeholder={t('doctor.searchSession')}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
@@ -115,7 +132,7 @@ export default function DoctorQueuePage() {
                     }
                     className="rounded-md border border-primary/15 bg-muted/35 p-4 text-sm text-muted-foreground"
                   >
-                    No patients in queue yet.
+                    {t('doctor.noQueue')}
                   </motion.div>
                 ) : (
                   sorted.map((q, index) => (
@@ -174,9 +191,13 @@ export default function DoctorQueuePage() {
                                 : ''
                             }
                           >
-                            {q.urgency}
+                            {t(`doctor.urgency.${q.urgency}`)}
                           </Badge>
-                          <span>{q.language}</span>
+                          <span>
+                            {LANGUAGE_LABELS[
+                              q.language as keyof typeof LANGUAGE_LABELS
+                            ] || q.language.toUpperCase()}
+                          </span>
                         </div>
                       </div>
                       <Button
@@ -186,10 +207,12 @@ export default function DoctorQueuePage() {
                             sessionId: q.sessionId,
                             doctorId: 'doctor-local',
                           });
-                          location.href = `/session/${q.sessionId}?role=doctor`;
+                          router.push(
+                            `/session/${q.sessionId}?role=doctor&lang=${q.language}`,
+                          );
                         }}
                       >
-                        Claim and join
+                        {t('doctor.claimJoin')}
                       </Button>
                     </motion.div>
                   ))

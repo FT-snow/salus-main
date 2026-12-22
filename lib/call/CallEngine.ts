@@ -7,6 +7,7 @@ export type EngineEvents = {
 
 export interface CallEngine {
   start(audioOnly?: boolean): Promise<MediaStream>;
+  reconnect(audioOnly?: boolean): Promise<MediaStream>;
   toggleVideo(enable?: boolean): Promise<void>;
   setMuted(muted: boolean): void;
   send(text: string): void;

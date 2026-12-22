@@ -100,14 +100,8 @@ export function MicActivity({ stream, className }: Props) {
             }}
           />
         </div>
-        <div
-          className={
-            speaking
-              ? 'text-sm font-semibold text-primary'
-              : 'text-sm font-medium text-muted-foreground'
-          }
-        >
-          {speaking ? 'Speaking' : 'Quiet'}
+        <div className={speaking ? 'text-sm font-semibold text-primary' : 'text-sm font-medium text-muted-foreground'}>
+          {speaking ? 'Speaking' : ''}
         </div>
       </div>
     </div>

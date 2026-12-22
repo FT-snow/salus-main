@@ -7,6 +7,8 @@ import { useMutation } from 'convex/react';
 import { api } from '@/convex/_generated/api';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { useLanguage } from '@/components/LanguageProvider';
+import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 
 function generateSessionId(): string {
   const arr = new Uint8Array(16);
@@ -18,6 +20,7 @@ function generateSessionId(): string {
 
 export default function EmergencyPage() {
   const router = useRouter();
+  const { t, lang } = useLanguage();
   const enqueue = useMutation(api.index.enqueueSession);
   const shouldReduceMotion = useReducedMotion();
   const [error, setError] = useState<string | null>(null);
@@ -36,20 +39,22 @@ export default function EmergencyPage() {
           triage: {
             category: 'general',
             urgency: 'emergency',
-            language: 'en',
-            symptoms: 'Emergency assistance requested',
+            language: lang,
+            symptoms: t('emergency.assistanceRequested'),
           },
         });
         if (!cancelled)
-          router.replace(`/session/${sessionId}/waiting?role=patient`);
+          router.replace(
+            `/session/${sessionId}/waiting?role=patient&lang=${lang}`,
+          );
       } catch {
-        setError('Failed to start emergency session. Please try again.');
+        setError(t('emergency.failed'));
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [enqueue, router]);
+  }, [enqueue, router, lang, t]);
 
   return (
     <main className="mx-auto max-w-4xl px-4 py-10">
@@ -60,8 +65,11 @@ export default function EmergencyPage() {
       >
         <Card className="border-destructive/35 bg-card/95 text-card-foreground shadow-md">
           <CardHeader>
+            <div className="mb-2 flex justify-end">
+              <LanguageSwitcher />
+            </div>
             <CardTitle className="text-destructive">
-              Starting emergency session...
+              {t('emergency.starting')}
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -69,25 +77,27 @@ export default function EmergencyPage() {
               <>
                 <div className="text-sm text-destructive">{error}</div>
                 <div className="flex gap-2">
-                  <Button onClick={() => router.replace('/')}>Go back</Button>
+                  <Button onClick={() => router.replace('/')}>
+                    {t('emergency.back')}
+                  </Button>
                   {enqueuedSessionId ? (
                     <Button
                       variant="secondary"
                       onClick={() =>
                         router.replace(
-                          `/session/${enqueuedSessionId}/waiting?role=patient`,
+                          `/session/${enqueuedSessionId}/waiting?role=patient&lang=${lang}`,
                         )
                       }
                     >
-                      Open waiting room
+                      {t('emergency.openWaiting')}
                     </Button>
                   ) : null}
                 </div>
               </>
             ) : (
-                <div className="rounded-md border border-primary/20 bg-secondary/40 p-3 text-sm text-muted-foreground">
-                  Please wait while we place you at the front of the queue...
-                </div>
+              <div className="rounded-md border border-primary/20 bg-secondary/40 p-3 text-sm text-muted-foreground">
+                {t('emergency.waiting')}
+              </div>
             )}
           </CardContent>
         </Card>
