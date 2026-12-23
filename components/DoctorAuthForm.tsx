@@ -106,12 +106,12 @@ export function DoctorAuthForm({
         </form>
         <div className="mt-6 grid justify-items-start gap-1">
           <Button asChild variant="link">
-            <Link href={otherHref} className="min-h-11">
+            <Link href={otherHref} className="min-h-11 px-0">
               {otherLabel}
             </Link>
           </Button>
           <Button asChild variant="link">
-            <Link href="/patient" prefetch={false} className="min-h-11">
+            <Link href="/patient" prefetch={false} className="min-h-11 px-0">
               {t('doctor.patientLink')}
             </Link>
           </Button>

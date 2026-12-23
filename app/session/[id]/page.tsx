@@ -541,8 +541,8 @@ export default function SessionPage() {
 
 function StageMessage({ children }: { children: ReactNode }) {
   return (
-    <div className="absolute inset-0 grid content-center justify-items-center overflow-y-auto p-5 text-center">
-      <div className="flex max-w-xl flex-wrap justify-center gap-3 [&>p]:w-full">
+    <div className="absolute inset-0 grid content-center justify-items-center overflow-y-auto p-5 text-center max-sm:justify-items-start max-sm:pr-32 max-sm:text-left">
+      <div className="flex max-w-xl flex-wrap gap-3 sm:justify-center [&>p]:w-full">
         {children}
       </div>
     </div>

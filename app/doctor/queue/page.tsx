@@ -116,7 +116,7 @@ export default function DoctorQueuePage() {
         </p>
 
         <div className="mt-6 flex flex-wrap items-center gap-3">
-          <fieldset className="flex flex-wrap gap-2 max-sm:w-full">
+          <fieldset className="flex flex-wrap gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-2">
             <legend className="sr-only">{t('doctor.filter')}</legend>
             {(['all', ...URGENCIES] as const).map((value) => (
               <label
